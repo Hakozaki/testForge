@@ -33,14 +33,20 @@ Neste repositório ela já está vinculada em `.claude/skills/testforge` (atalho
 
 ## Uso
 
-No Claude Code, chame como comando de barra:
+No Claude Code, o fluxo principal tem dois comandos:
 
 ```
-/testforge init
-/testforge audit
-/testforge plan processos
-/testforge diff develop
+/testforge                 # check-up: config, linha de base, cobertura, auditoria, mutação e painel
+/testforge fix backend     # corrige as prioridades do check-up, verificando cada correção
 ```
+
+O check-up grava `reports/testforge/checkup-<data>/checkup.md` (painel com as próximas ações) e
+`fix-plan.json` (consumido pelo `fix`). Cada correção só é aceita se a suíte continuar sem falhas
+novas **e** o problema tiver sumido de fato (ex.: a mutação da fronteira passa a ser detectada).
+Rode `/testforge` de novo para ver o que foi resolvido desde o último check-up.
+
+Ações avulsas continuam disponíveis: `/testforge init`, `audit`, `plan <área>`, `diff <branch>`,
+`unit`, `integration`, `e2e`, `regression`, `duplicates`, `quality`, `cleanup`, `coverage`, `mutation`.
 
 Também funciona com pedidos em linguagem natural ("audita os testes do cadastro"). A convenção `$testforge <ação>` da especificação é aceita como alternativa.
 
@@ -48,6 +54,9 @@ Também funciona com pedidos em linguagem natural ("audita os testes do cadastro
 
 | Script | Função |
 |---|---|
+| `checkup.py` | Check-up completo em um comando: painel, prioridades e plano de correção |
+| `fix_plan.py` | Próximo item, verificação automática (suíte + mutação/qualidade) e status das correções |
+| `config_init.py` | Gera `testforge.yml` pela descoberta e protege `reports/` no `.gitignore` |
 | `config_check.py` | Valida `testforge.yml` (versão, campos, caminhos, credenciais) |
 | `discover.py` | Inventário de módulos, frameworks, executores, comandos e CI com evidências |
 | `audit.py` | Auditoria somente leitura com verificação de integridade por hash |

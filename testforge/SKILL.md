@@ -1,7 +1,7 @@
 ---
 name: testforge
-argument-hint: "[init|plan|audit|unit|integration|e2e|diff|regression|duplicates|quality|cleanup|coverage|mutation|full] [alvo]"
-description: Planeja, escreve, executa e revisa testes unitários, de integração e E2E em projetos Java (Maven/Gradle, JUnit, Spring) e Python (FastAPI, Flask, Django, pytest/unittest). Use para inventariar como cada módulo é testado, auditar a suíte (testes sempre verdes, mocks que testam a si mesmos, asserções insuficientes, instabilidade, testes ignorados), encontrar e justificar duplicidades, achar fronteiras sem cobertura, escrever testes para lacunas ou regressões, analisar o impacto de um diff e medir cobertura ou mutações. Acione com "/testforge" (ou "$testforge") seguido de init, plan, audit, unit, integration, e2e, diff, regression, duplicates, quality, cleanup, coverage, mutation ou full, e com pedidos em linguagem natural como "a suíte pega se essa regra quebrar?".
+argument-hint: "[fix|init|plan|audit|unit|integration|e2e|diff|regression|duplicates|quality|cleanup|coverage|mutation|full] [alvo]"
+description: Planeja, escreve, executa e revisa testes unitários, de integração e E2E em projetos Java (Maven/Gradle, JUnit, Spring) e Python (FastAPI, Flask, Django, pytest/unittest). Use para inventariar como cada módulo é testado, auditar a suíte (testes sempre verdes, mocks que testam a si mesmos, asserções insuficientes, instabilidade, testes ignorados), encontrar e justificar duplicidades, achar fronteiras sem cobertura, escrever testes para lacunas ou regressões, analisar o impacto de um diff e medir cobertura ou mutações. Acione com "/testforge" sozinho (check-up completo do projeto), "/testforge fix" (corrige as prioridades do check-up) ou seguido de init, plan, audit, unit, integration, e2e, diff, regression, duplicates, quality, cleanup, coverage, mutation ou full, e com pedidos em linguagem natural como "a suíte pega se essa regra quebrar?".
 ---
 
 # TestForge
@@ -12,11 +12,13 @@ Caminhos de `scripts/`, `references/` e `assets/` são relativos ao diretório d
 
 ## 1. Intenção, modo e módulos
 
-Interprete o pedido: `/testforge <ação> [alvo]` (forma do Claude Code; os argumentos chegam junto com a invocação), `$testforge <ação>` (convenção da especificação, aceita como equivalente) ou linguagem natural. Sem ação explícita, deduza pela intenção; na dúvida entre ler e editar, comece por `audit`.
+Interprete o pedido: `/testforge <ação> [alvo]` (forma do Claude Code; os argumentos chegam junto com a invocação), `$testforge <ação>` (convenção da especificação, aceita como equivalente) ou linguagem natural. **`/testforge` sem argumentos executa o check-up (seção 1.1).** Com texto livre, deduza a ação pela intenção; na dúvida entre ler e editar, comece pelo check-up.
 
 | Ação | Faz | Edita testes? |
 |---|---|---|
-| `init` | Inventário dos módulos e proposta de `testforge.yml` | Não (propõe o arquivo) |
+| *(nenhuma)* | **Check-up**: configuração, linha de base, cobertura, auditoria, mutação e painel com prioridades (§1.1) | Não |
+| `fix [módulo]` | Corrige em sequência os itens do último check-up, verificando cada um (§1.2) | Sim, conforme o modo |
+| `init` | Inventário e `testforge.yml` (`scripts/config_init.py`; grava com confirmação) | Não |
 | `plan <área>` | Matriz regra × risco × camada × teste existente × lacuna | Não |
 | `audit` | Diagnóstico completo, somente leitura | **Nunca** |
 | `unit` / `integration` / `e2e` | Testes da camada pedida + evidências de execução | Sim, conforme o modo |
@@ -26,6 +28,23 @@ Interprete o pedido: `/testforge <ação> [alvo]` (forma do Claude Code; os argu
 | `cleanup` | Plano de consolidação; aplica só em Autonomous habilitado | Conforme o modo |
 | `coverage` / `mutation` | Lacunas por branch ou mutações sobreviventes | Não |
 | `full` | Planejar → escrever → revisar → executar → relatar | Conforme o modo |
+
+### 1.1 Check-up (`/testforge`)
+
+1. Se não houver `testforge.yml`, pergunte **uma vez**: "Posso criar o testforge.yml e adicionar reports/ ao .gitignore?". Sim → `--write-config`; não → siga sem ele.
+2. Execute a partir da raiz: `python3 scripts/checkup.py <raiz> [--write-config] [--module <caminho>]`. Ele roda a suíte de cada módulo com o comando do projeto, mede cobertura se a ferramenta já estiver instalada, audita, sonda as fronteiras por mutação (cópia temporária, orçamento `--mutation-budget`, padrão 900 s) e grava `checkup.md`, `checkup.json` e `fix-plan.json` em `reports/testforge/checkup-<data>/`. Em modo Audit, use `--no-mutation` se o usuário pedir execução mínima; `--no-run` faz só a análise estática.
+3. Revise os itens de maior prioridade (abra os arquivos citados) e descarte falsos positivos evidentes com `python3 scripts/fix_plan.py mark <ID> descartado --note "<motivo>"`.
+4. Responda com o painel: situação por módulo, as 3–5 próximas ações com o comando pronto (normalmente `/testforge fix <módulo>`), bloqueios, a comparação com o check-up anterior e o caminho do `checkup.md`. Não liste todos os achados no chat.
+
+### 1.2 Correção (`/testforge fix [módulo]`)
+
+Requer modo Assist ou Autonomous e um check-up recente (se não houver `fix-plan.json`, rode o check-up antes). Repita até não haver pendentes, ou até o usuário interromper:
+
+1. `python3 scripts/fix_plan.py next [--module <m>]` → item com arquivo, linha, evidência, valores de fronteira e comando de teste.
+2. Leia o código e os testes do item; siga o guia da tecnologia. Escreva o **menor** teste ou ajuste que resolve, no estilo do módulo. Fronteira: um caso de cada lado (`values`), verificando o resultado esperado. Qualidade: reescreva o teste para verificar resultado observável — corrija também os sinais listados em `also`. Nunca altere produção.
+3. `python3 scripts/fix_plan.py verify <ID>` — roda a suíte (sem falhas novas em relação à linha de base), confirma que a mutação da fronteira agora é **morta** ou que o sinal sumiu, e grava o status.
+4. `falhou_verificacao` → ajuste e verifique de novo (no máximo 2 tentativas). Se o teste correto **falha porque a aplicação está errada**, não mexa em produção: mantenha o teste, `mark <ID> bloqueado --note "defeito da aplicação: …"` e reporte. Se o item exigir decisão humana ou não fizer sentido, `mark <ID> pulado|descartado --note`.
+5. Ao terminar: rode o check-up de novo (mostra resolvidos × novos) e responda com o resumo — itens corrigidos com a evidência, bloqueados/pulados com motivo, `git diff --stat` (somente arquivos de teste) e o que ficou pendente. Não faça commit.
 
 **Modo** (precedência: pedido explícito do usuário > `mode` do `testforge.yml` > `assist`):
 
@@ -40,7 +59,7 @@ Uma solicitação de auditoria é somente leitura em qualquer modo.
 ## 2. Orientações locais e descoberta
 
 1. Leia `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, README e docs de teste do repositório. Orientações locais prevalecem sobre os padrões desta Skill.
-2. Valide a configuração: `python3 scripts/config_check.py <raiz>`. Ausente → descubra módulos e mantenha exclusões desativadas. Inválida → explique cada erro e **não opere em modo de escrita** até corrigir.
+2. Valide a configuração: `python3 scripts/config_check.py <raiz>`. Ausente → descubra módulos e mantenha exclusões desativadas; para criá-la, `python3 scripts/config_init.py <raiz>` (mostra) e `--write` (grava, após confirmação). Inválida → explique cada erro e **não opere em modo de escrita** até corrigir.
 3. Inventário: `python3 scripts/discover.py <raiz> --format markdown` (JSON sem `--format`). Ele cruza manifestos, dependências, código, testes e CI e atribui confiança. Confiança "média"/"baixa" ou item em "Conflitos" → confirme lendo os arquivos citados antes de agir; um arquivo de build isolado não determina o framework.
 4. Prefira, nesta ordem, o comando usado pela CI, o wrapper do repositório (`./mvnw`, `./gradlew`, `make test`, `uv run`, `poetry run`) e só então o padrão sugerido.
 
