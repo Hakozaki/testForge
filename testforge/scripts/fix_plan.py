@@ -120,7 +120,8 @@ def verify(plan: dict, item: dict, timeout: int) -> dict:
 
 def _test_exists(root: Path, item: dict) -> bool:
     f = root / item["file"]
-    return f.exists() and item["test"].split("::")[-1] in f.read_text(encoding="utf-8", errors="replace")
+    name = item["test"].split("::")[-1].split(" > ")[-1]  # JS: "describe > teste"
+    return f.exists() and name in f.read_text(encoding="utf-8", errors="replace")
 
 
 def main() -> int:

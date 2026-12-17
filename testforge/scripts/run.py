@@ -186,6 +186,11 @@ def run_once(cmd: str, cwd: Path, timeout: int, junit_globs: list[str], env: dic
     if any(re.search(r"(^|/)pytest$", a) or a == "pytest" for a in argv) and not any(a.startswith("--junitxml") for a in argv):
         junit_tmp = Path(tempfile.mkdtemp(prefix="testforge-junit-")) / "pytest.xml"
         argv.append(f"--junitxml={junit_tmp}")
+    elif any(a == "vitest" or a.endswith("/vitest") for a in argv) and not any(a.startswith("--outputFile") for a in argv):
+        junit_tmp = Path(tempfile.mkdtemp(prefix="testforge-junit-")) / "vitest.xml"
+        if not any(a.startswith("--reporter") for a in argv):
+            argv.append("--reporter=default")
+        argv += ["--reporter=junit", f"--outputFile.junit={junit_tmp}"]
     try:
         proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env)
         rc, out, err = proc.returncode, proc.stdout, proc.stderr

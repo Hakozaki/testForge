@@ -47,8 +47,8 @@ from testscan import collect  # noqa: E402
 from tf_common import SEVERITY_ORDER, diff_snapshots, emit, git, git_info, now_iso, read_text, snapshot  # noqa: E402
 
 VERSION = "0.2"
-STATIC_LANGS = {"python", "java"}
-FIXABLE_HIGH = {"assercao_constante", "excecao_engolida", "verificacao_inalcancavel", "mock_testa_mock"}
+STATIC_LANGS = {"python", "java", "typescript", "javascript"}
+FIXABLE_HIGH = {"teste_focado", "assercao_constante", "excecao_engolida", "verificacao_inalcancavel", "mock_testa_mock"}
 FIXABLE_MEDIUM = {"sem_verificacao", "excecao_sem_garantia", "espera_fixa"}
 FIXABLE_LOW = {"relogio_nao_controlado", "excecao_generica", "verificacao_apenas_status"}
 HUMAN_ONLY = {"ignorado_sem_justificativa", "ignorado"}
@@ -93,12 +93,11 @@ def build_command(m: dict, module_dir: Path, base_cmd: str, tmp: Path) -> dict:
         deps = _package_deps(module_dir)
         default_cmds = {f"{pm} test", f"{pm} run test", "npm test", "yarn test", "pnpm test"}
         if runner == "vitest" and base_cmd in default_cmds:
-            exe = {"pnpm": "pnpm exec", "yarn": "yarn", "npm": "npx"}.get(pm, "npx")
-            junit = tmp / "vitest-junit.xml"
-            plain = f"{exe} vitest run --reporter=default --reporter=junit --outputFile.junit={shlex.quote(str(junit))}"
+            # run.py acrescenta o relatório JUnit sozinho ao ver `vitest` no comando
+            exe = {"pnpm": "pnpm exec", "yarn": "yarn", "npm": "npx --no-install"}.get(pm, "npx --no-install")
+            plain = f"{exe} vitest run"
             plan["plain_cmd"] = plain
             plan["cmd"] = plain
-            plan["junit"] = [str(junit)]
             if any(k in deps for k in ("@vitest/coverage-v8", "@vitest/coverage-istanbul")):
                 plan["cmd"] = f"{plain} --coverage --coverage.reporter=cobertura --coverage.reportsDirectory={shlex.quote(str(tmp / 'cov'))}"
                 plan["coverage_xml"] = tmp / "cov" / "cobertura-coverage.xml"
@@ -109,8 +108,27 @@ def build_command(m: dict, module_dir: Path, base_cmd: str, tmp: Path) -> dict:
     return plan
 
 
-def run_baseline(m: dict, module_dir: Path, base_cmd: str, timeout: int, tmp: Path) -> dict:
+def _node_bin(module_dir: Path, root: Path, tool: str) -> Path | None:
+    """Procura node_modules/.bin/<tool> no módulo e nos diretórios acima, até a raiz (workspaces)."""
+    d = module_dir
+    while True:
+        b = d / "node_modules" / ".bin" / tool
+        if b.exists():
+            return b
+        if d == root or d.parent == d:
+            return None
+        d = d.parent
+
+
+def run_baseline(m: dict, module_dir: Path, base_cmd: str, timeout: int, tmp: Path, root: Path | None = None) -> dict:
     plan = build_command(m, module_dir, base_cmd, tmp)
+    runner = m["test_runner"]["value"]
+    if m["language"] in ("javascript", "typescript") and runner in ("vitest", "jest") \
+            and not _node_bin(module_dir, root or module_dir, runner):
+        pm = m["build"]["tool"] or "npm"
+        return {"status": "bloqueado", "command": plan["cmd"], "plan": plan, "counts": None, "tests": {}, "failed_tests": [],
+                "duration_s": 0, "coverage": None,
+                "blocked_reason": f"dependências não instaladas ({runner} ausente em node_modules): rode `{pm} install` em {m['path']}"}
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", **plan["env"])
     ok, reasons = check_environment(env, strict=False)
     if not ok:
@@ -373,7 +391,7 @@ def main() -> int:
             elif not cmd:
                 mod["baseline"] = {"status": "bloqueado", "blocked_reason": "nenhum comando de teste identificado", "command": None}
             else:
-                b = run_baseline(m, mdir, cmd, args.timeout, mtmp)
+                b = run_baseline(m, mdir, cmd, args.timeout, mtmp, root)
                 mod["baseline"] = {k: b.get(k) for k in ("status", "command", "counts", "failed_tests", "duration_s", "blocked_reason", "exit_code", "output_tail", "plan")}
                 emit({**b, "plan": b.get("plan")}, str(raw / f"run-{slug}.json"))
                 mod["coverage"] = b.get("coverage")

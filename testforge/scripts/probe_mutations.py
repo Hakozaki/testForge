@@ -47,6 +47,7 @@ def apply(path: Path, mutation: dict) -> str:
 
 
 DEPENDENCY_DIRS = (".venv", "venv", "node_modules")
+NODE_CACHE_DIRS = {".vite", ".vitest", ".cache", ".tmp"}
 
 
 def prepare_copy(copy_root: Path) -> tuple[Path, Path]:
@@ -61,7 +62,16 @@ def prepare_copy(copy_root: Path) -> tuple[Path, Path]:
         for dep in DEPENDENCY_DIRS:
             if dep in dirnames:
                 dst = work / here.relative_to(copy_root) / dep
-                if dst.parent.is_dir() and not dst.exists():
+                if not dst.parent.is_dir() or dst.exists():
+                    continue
+                if dep == "node_modules":
+                    # diretório real com atalhos por pacote: caches que o executor grava
+                    # (node_modules/.vite, .vitest, .cache) ficam na cópia, não no original
+                    dst.mkdir()
+                    for entry in (here / dep).iterdir():
+                        if entry.name not in NODE_CACHE_DIRS:
+                            (dst / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
+                else:
                     dst.symlink_to(here / dep, target_is_directory=True)
         dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS and not d.endswith(".egg-info")]
     return tmp, work
