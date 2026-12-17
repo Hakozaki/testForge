@@ -392,7 +392,9 @@ def _jsx_tag(toks, i: int) -> bool:
             depth -= 1
         elif depth == 0 and v in (";",):
             return False
-        elif depth == 0 and v == "<" and j + 1 < len(toks) and (toks[j + 1].kind == "id" or toks[j + 1].value == "/"):
+        elif depth == 0 and v == "<" and j + 1 < len(toks) and toks[j + 1].value == "/":
+            return True  # `</tag>`: tag de fechamento, seja qual for o texto antes
+        elif depth == 0 and v == "<" and j + 1 < len(toks) and toks[j + 1].kind == "id":
             before = toks[j - 1] if j else None
             return before is None or before.kind not in ("id", "num") and before.value not in (")", "]")
         j -= 1
