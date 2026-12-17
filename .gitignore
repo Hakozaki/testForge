@@ -4,3 +4,4 @@ reports/
 .pytest_cache/
 evals/fixtures/**/target/
 evals/fixtures/**/*.sqlite3
+node_modules/

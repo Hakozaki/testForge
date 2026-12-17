@@ -14,6 +14,9 @@ modules:
   - path: servicos/portal
     language: python
     framework: django
+  - path: web/painel
+    language: typescript
+    framework: auto
 e2e:
   runner: playwright
   base_url_env: TEST_BASE_URL

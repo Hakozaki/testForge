@@ -26,3 +26,12 @@ jobs:
       - run: pip install -r servicos/portal/requirements.txt
       - run: python manage.py test
         working-directory: servicos/portal
+  painel:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/painel
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm test

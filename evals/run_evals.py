@@ -5,6 +5,8 @@ Uso:
     python3 evals/run_evals.py                      # verificações estáticas (sem dependências)
     python3 evals/run_evals.py --python /caminho/venv/bin/python
                                                     # + execução real, mutações e defeitos intencionais
+    python3 evals/run_evals.py --node-modules /caminho/node_modules
+                                                    # + execução do módulo TypeScript (Vitest já instalado)
     python3 evals/run_evals.py --json resultado.json
 
 Compara a saída dos scripts com evals/expected/monorepo.json. A execução real
@@ -39,6 +41,8 @@ from testscan import collect  # noqa: E402
 from tf_common import parse_yaml_subset, read_text, snapshot  # noqa: E402
 
 RESULTS: list[dict] = []
+NODE_MODULES: Path | None = None  # node_modules com vitest, ligado às cópias de web/painel
+JS_MODULE = "web/painel"
 
 
 def record(area: str, name: str, ok: bool | None, detail: str = ""):
@@ -140,6 +144,9 @@ def check_module(path: str, exp: dict):
         ok = any(c["file"] == want["file"] and c["value"] == want["value"] for c in b["covered"]) and \
             not any(g["file"] == want["file"] and g["value"] == want["value"] for g in b["gaps"])
         record(f"fronteira {path}", f"fronteira coberta não é reportada: {want['file']} ({want['value']})", ok)
+    if "exact_gap_count" in exp["boundaries"]:
+        record(f"fronteira {path}", f"exatamente {exp['boundaries']['exact_gap_count']} lacuna(s) (sem falso positivo de JSX/expressão composta)",
+               len(b["gaps"]) == exp["boundaries"]["exact_gap_count"], ", ".join(f"{g['file']}:{g['line']}" for g in b["gaps"]))
     if not exp["boundaries"]["gaps"]:
         record(f"fronteira {path}", "nenhuma lacuna inesperada", not b["gaps"], ", ".join(f"{g['file']}:{g['line']}" for g in b["gaps"]))
 
@@ -205,7 +212,9 @@ def check_run_and_compare():
 
 def _copy_fixture(tmp: Path) -> Path:
     dst = tmp / "monorepo"
-    shutil.copytree(FIXTURE, dst, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", "target", "*.sqlite3"))
+    shutil.copytree(FIXTURE, dst, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", "target", "*.sqlite3", "node_modules"))
+    if NODE_MODULES:
+        (dst / JS_MODULE / "node_modules").symlink_to(NODE_MODULES, target_is_directory=True)
     return dst
 
 
@@ -223,6 +232,8 @@ def _run(cwd: Path, cmd: str, junit: str | None = None) -> dict:
 def _tool_available(tool: str, python: str | None) -> bool:
     if tool == "python":
         return bool(python)
+    if tool == "vitest":
+        return NODE_MODULES is not None
     return shutil.which(tool) is not None
 
 
@@ -335,7 +346,7 @@ def check_config_init():
         record("check-up", "config_init altera só testforge.yml e .gitignore", changed <= {"testforge.yml", ".gitignore"}, ", ".join(sorted(changed)))
         cfg = check_config(root)
         mods = sorted(m["path"] for m in cfg["effective"]["modules"])
-        record("check-up", "configuração gerada contém os 4 módulos", mods == sorted(json.loads((HERE / "expected" / "monorepo.json").read_text())["discovery"]))
+        record("check-up", f"configuração gerada contém os {len(mods)} módulos", mods == sorted(json.loads((HERE / "expected" / "monorepo.json").read_text())["discovery"]))
         original = (root / "testforge.yml").read_text()
         proc = subprocess.run([sys.executable, str(SCRIPTS / "config_init.py"), str(root), "--write"], capture_output=True, text=True)
         record("check-up", "config_init nunca sobrescreve testforge.yml existente",
@@ -386,11 +397,15 @@ def check_checkup_exec(exp: dict, python: str | None):
             got = (mods.get(path, {}).get("baseline") or {}).get("status")
             if path.endswith("processos") and shutil.which("mvn"):
                 want = "aprovado"
+            if path == JS_MODULE and not NODE_MODULES:
+                want = "bloqueado"  # sem node_modules: bloqueia em vez de instalar
             record("check-up", f"linha de base {path}: {want}", got == want, str(got))
         for want in ck["fix_items_include"]:
             w = dict(want)
             if w.get("confirmation_exec") == "nao_sondada" and shutil.which("mvn"):
                 w["confirmation_exec"] = "sobreviveu"
+            if w["module"] == JS_MODULE and "confirmation_exec" in w and not NODE_MODULES:
+                w["confirmation_exec"] = "nao_sondada"
             ok = any(_item_matches(i, w, True) for i in plan["items"])
             record("check-up", f"execução: {want.get('signal') or 'fronteira ' + want.get('confirmation_exec', '')} em {want['module']}", ok)
         record("check-up", "execução do check-up não altera o projeto", not result["integrity"]["changed_by_run"],
@@ -403,7 +418,8 @@ def check_checkup_exec(exp: dict, python: str | None):
             return
 
         def verify(item_id: str) -> tuple[int, dict]:
-            proc = subprocess.run([sys.executable, str(SCRIPTS / "fix_plan.py"), "verify", item_id, "--root", str(root)],
+            proc = subprocess.run([sys.executable, str(SCRIPTS / "fix_plan.py"), "verify", item_id, "--root", str(root),
+                                   "--plan", str(d / "fix-plan.json")],
                                   capture_output=True, text=True, env=env, timeout=1800)
             p = json.loads((d / "fix-plan.json").read_text())
             return proc.returncode, next(i for i in p["items"] if i["id"] == item_id)
@@ -434,12 +450,42 @@ def check_checkup_exec(exp: dict, python: str | None):
         record("fix", "novo check-up registra a fronteira como resolvida", item["key"] in delta.get("resolved", []),
                json.dumps(delta, ensure_ascii=False)[:300])
 
+        fj = ck.get("fix_js")
+        if not fj:
+            return
+        if not NODE_MODULES:
+            record("fix", "TypeScript: ciclo de correção com Vitest", None, "use --node-modules para executar")
+            return
+        item = next((i for i in plan["items"] if i["kind"] == "fronteira" and i["file"] == fj["boundary_file"]), None)
+        if not item:
+            record("fix", "TypeScript: item de fronteira no plano", False)
+            return
+        tf = root / fj["test_file"]
+        original = tf.read_text()
+        tf.write_text(original + fj["bad"])
+        rc, it = verify(item["id"])
+        record("fix", "TypeScript: correção que não toca a fronteira é rejeitada", rc != 0 and it["status"] == "falhou_verificacao",
+               json.dumps(it.get("verification", {}).get("checks"), ensure_ascii=False))
+        tf.write_text(original + fj["good"])
+        rc, it = verify(item["id"])
+        checks = it.get("verification", {}).get("checks") or []
+        record("fix", "TypeScript: correção com os dois lados da fronteira é aceita", rc == 0 and it["status"] == "corrigido",
+               json.dumps(checks, ensure_ascii=False))
+        record("fix", "TypeScript: mutação morta pelo teste novo", any("desconto na fronteira" in c["detail"] for c in checks),
+               json.dumps(checks, ensure_ascii=False))
+
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--python", help="interpretador com fastapi, httpx, flask, django e pytest instalados")
+    ap.add_argument("--node-modules", help="node_modules com vitest instalado (npm install em evals/fixtures/monorepo/web/painel)")
     ap.add_argument("--json", help="grava o resultado detalhado")
     args = ap.parse_args()
+    global NODE_MODULES
+    if args.node_modules:
+        NODE_MODULES = Path(args.node_modules).resolve()
+        if not (NODE_MODULES / ".bin" / "vitest").exists():
+            ap.error(f"{NODE_MODULES} não contém .bin/vitest")
     exp = json.loads((HERE / "expected" / "monorepo.json").read_text(encoding="utf-8"))
 
     check_config_and_yaml(exp)

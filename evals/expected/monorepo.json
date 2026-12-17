@@ -25,6 +25,11 @@
           "path": "servicos/portal",
           "language": "python",
           "framework": "django"
+        },
+        {
+          "path": "web/painel",
+          "language": "typescript",
+          "framework": "auto"
         }
       ],
       "e2e": {
@@ -88,6 +93,13 @@
       "framework": "django",
       "test_runner": "django-test",
       "test_files": 1
+    },
+    "web/painel": {
+      "language": "typescript",
+      "framework": "node",
+      "test_runner": "vitest",
+      "build": "npm",
+      "test_files": 2
     }
   },
   "modules": {
@@ -417,6 +429,131 @@
           }
         ]
       }
+    },
+    "web/painel": {
+      "duplicates": {
+        "must_include": [
+          {
+            "classification": "candidata_exata",
+            "tests": [
+              "prazo.test.ts::prazo de 31 dias está vencido",
+              "prazo.test.ts::prazo vencido com 31 dias"
+            ]
+          },
+          {
+            "classification": "parametrizacao",
+            "tests": [
+              "desconto > dá desconto para compras grandes",
+              "desconto > não dá desconto sem itens"
+            ]
+          }
+        ],
+        "never_exact": [
+          [
+            "prazo.test.ts::prazo de 31 dias está vencido",
+            "prazo.test.ts::prazo de 30 dias ainda não venceu"
+          ]
+        ]
+      },
+      "quality": {
+        "must_include": [
+          {
+            "test": "desconto > regra de desconto existe",
+            "signal": "assercao_constante"
+          },
+          {
+            "test": "desconto > calculadora de desconto é chamada",
+            "signal": "mock_testa_mock"
+          },
+          {
+            "test": "desconto > desconto com quantidade negativa não quebra",
+            "signal": "excecao_engolida"
+          },
+          {
+            "test": "prazo.test.ts::aguarda o processamento do prazo",
+            "signal": "espera_fixa"
+          },
+          {
+            "test": "prazo.test.ts::prazo em dias úteis",
+            "signal": "ignorado_sem_justificativa"
+          },
+          {
+            "test": "prazo.test.ts::prazo contado a partir de hoje",
+            "signal": "relogio_nao_controlado"
+          },
+          {
+            "test": "desconto > cupom acumula com desconto",
+            "signal": "ignorado"
+          }
+        ],
+        "must_not_include": [
+          {
+            "test": "tituloValido > aceita título no limite",
+            "signal": "*"
+          },
+          {
+            "test": "desconto > dá desconto para compras grandes",
+            "signal": "*"
+          },
+          {
+            "test": "prazo.test.ts::prazo de 31 dias está vencido",
+            "signal": "*"
+          }
+        ]
+      },
+      "boundaries": {
+        "gaps": [
+          {
+            "file": "src/regras.ts",
+            "value": 3,
+            "missing": [
+              2,
+              3
+            ]
+          },
+          {
+            "file": "src/Contador.tsx",
+            "value": 99,
+            "missing": [
+              99,
+              100
+            ]
+          }
+        ],
+        "covered": [
+          {
+            "file": "src/regras.ts",
+            "value": 80
+          },
+          {
+            "file": "src/regras.ts",
+            "value": 30
+          }
+        ],
+        "exact_gap_count": 2
+      },
+      "exec": {
+        "tool": "vitest",
+        "cmd": "npx --no-install vitest run",
+        "baseline_status": "aprovado",
+        "baseline_counts": {
+          "coletados": 15,
+          "aprovados": 13,
+          "ignorados": 2
+        },
+        "mutants": [
+          {
+            "file": "src/regras.ts",
+            "line": 12,
+            "status": "sobreviveu"
+          },
+          {
+            "file": "src/Contador.tsx",
+            "line": 9,
+            "status": "sobreviveu"
+          }
+        ]
+      }
     }
   },
   "defects": [
@@ -475,6 +612,17 @@
       "expect_fail": [],
       "expect_status": "aprovado",
       "why": "Demonstra o teste sempre verde: outroSetorNaoEncaminha não percebe a perda da regra de permissão (P03)."
+    },
+    {
+      "id": "DEF-06",
+      "module": "web/painel",
+      "file": "src/regras.ts",
+      "find": "limpo.length <= LIMITE_TITULO",
+      "replace": "limpo.length < LIMITE_TITULO",
+      "expect_fail": [
+        "tituloValido > aceita título no limite"
+      ],
+      "why": "Fronteira do título (P10) coberta: o teste no limite detecta a troca de <= por <."
     }
   ],
   "checkup": {
@@ -519,6 +667,33 @@
         "kind": "fronteira",
         "file": "servicos/processos/src/main/java/br/exemplo/processos/PrazoPolicy.java",
         "confirmation_exec": "nao_sondada"
+      },
+      {
+        "module": "web/painel",
+        "kind": "qualidade",
+        "signal": "assercao_constante"
+      },
+      {
+        "module": "web/painel",
+        "kind": "qualidade",
+        "signal": "excecao_engolida"
+      },
+      {
+        "module": "web/painel",
+        "kind": "qualidade",
+        "signal": "mock_testa_mock"
+      },
+      {
+        "module": "web/painel",
+        "kind": "fronteira",
+        "file": "web/painel/src/regras.ts",
+        "confirmation_exec": "sobreviveu"
+      },
+      {
+        "module": "web/painel",
+        "kind": "fronteira",
+        "file": "web/painel/src/Contador.tsx",
+        "confirmation_exec": "sobreviveu"
       }
     ],
     "fix_items_exclude": [
@@ -529,13 +704,22 @@
       {
         "module": "servicos/cadastro",
         "signal": "ignorado_sem_justificativa"
+      },
+      {
+        "module": "web/painel",
+        "signal": "ignorado_sem_justificativa"
+      },
+      {
+        "module": "web/painel",
+        "signal": "ignorado"
       }
     ],
     "baseline_exec": {
       "servicos/cadastro": "aprovado",
       "servicos/documentos": "aprovado",
       "servicos/portal": "aprovado",
-      "servicos/processos": "bloqueado"
+      "servicos/processos": "bloqueado",
+      "web/painel": "aprovado"
     },
     "fix": {
       "module": "servicos/portal",
@@ -548,6 +732,13 @@
         "find": "self.assertTrue(True)",
         "replace": "self.assertTrue(False)"
       }
+    },
+    "fix_js": {
+      "module": "web/painel",
+      "boundary_file": "web/painel/src/regras.ts",
+      "test_file": "web/painel/src/regras.test.ts",
+      "bad": "\ndescribe(\"desconto na fronteira\", () => {\n  it(\"compra média ganha desconto\", () => {\n    expect(desconto(7)).toBe(10);\n  });\n});\n",
+      "good": "\ndescribe(\"desconto na fronteira\", () => {\n  it(\"com 3 itens ganha desconto\", () => {\n    expect(desconto(3)).toBe(10);\n  });\n\n  it(\"com 2 itens não ganha desconto\", () => {\n    expect(desconto(2)).toBe(0);\n  });\n});\n"
     }
   }
 }
