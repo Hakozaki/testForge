@@ -1,5 +1,11 @@
 # TestForge
 
+[![skills.sh](https://skills.sh/b/Hakozaki/testForge)](https://skills.sh/Hakozaki/testForge)
+
+```bash
+npx skills add Hakozaki/testForge
+```
+
 Skill de testes para Java e Python (FastAPI, Flask, Django), conforme a
 especificação em [`TestForge.md`](TestForge.md).
 
