@@ -1,7 +1,7 @@
 ---
 name: testforge
 argument-hint: "[fix|init|plan|audit|unit|integration|e2e|diff|regression|duplicates|quality|cleanup|coverage|mutation|full] [alvo]"
-description: Planeja, escreve, executa e revisa testes unitários, de integração e E2E em projetos Java (Maven/Gradle, JUnit, Spring) e Python (FastAPI, Flask, Django, pytest/unittest). Use para inventariar como cada módulo é testado, auditar a suíte (testes sempre verdes, mocks que testam a si mesmos, asserções insuficientes, instabilidade, testes ignorados), encontrar e justificar duplicidades, achar fronteiras sem cobertura, escrever testes para lacunas ou regressões, analisar o impacto de um diff e medir cobertura ou mutações. Acione com "/testforge" sozinho (check-up completo do projeto), "/testforge fix" (corrige as prioridades do check-up) ou seguido de init, plan, audit, unit, integration, e2e, diff, regression, duplicates, quality, cleanup, coverage, mutation ou full, e com pedidos em linguagem natural como "a suíte pega se essa regra quebrar?".
+description: Planeja, escreve, executa e revisa testes unitários, de integração e E2E em projetos Java (Maven/Gradle, JUnit, Spring), Python (FastAPI, Flask, Django, pytest/unittest) e TypeScript/JavaScript (React, Vitest, Jest, Testing Library, Playwright). Use para inventariar como cada módulo é testado, auditar a suíte (testes sempre verdes, mocks que testam a si mesmos, asserções insuficientes, instabilidade, testes ignorados), encontrar e justificar duplicidades, achar fronteiras sem cobertura, escrever testes para lacunas ou regressões, analisar o impacto de um diff e medir cobertura ou mutações. Acione com "/testforge" sozinho (check-up completo do projeto), "/testforge fix" (corrige as prioridades do check-up) ou seguido de init, plan, audit, unit, integration, e2e, diff, regression, duplicates, quality, cleanup, coverage, mutation ou full, e com pedidos em linguagem natural como "a suíte pega se essa regra quebrar?".
 ---
 
 # TestForge
@@ -71,6 +71,7 @@ Uma solicitação de auditoria é somente leitura em qualquer modo.
 | Auditoria, duplicidade, qualidade, consolidação | `references/audit.md` |
 | Módulo Java (Maven/Gradle, JUnit, Mockito, Spring) | `references/java.md` |
 | Módulo Python (pytest/unittest, fixtures, isolamento) | `references/python.md` |
+| Frontend TypeScript/JavaScript (Vitest, Jest, Testing Library) | `references/frontend.md` |
 | FastAPI / Flask / Django detectado | `references/fastapi.md` / `flask.md` / `django.md` (além de `python.md`) |
 | Jornada E2E (Playwright, Cypress ou HTTP) | `references/e2e.md` |
 | Montar relatório final | `references/report.md` |

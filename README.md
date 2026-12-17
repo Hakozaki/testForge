@@ -45,6 +45,10 @@ O check-up grava `reports/testforge/checkup-<data>/checkup.md` (painel com as pr
 novas **e** o problema tiver sumido de fato (ex.: a mutação da fronteira passa a ser detectada).
 Rode `/testforge` de novo para ver o que foi resolvido desde o último check-up.
 
+Vale para backend e frontend: Python, Java e TypeScript/JavaScript (Vitest/Jest) têm execução,
+auditoria, fronteiras confirmadas por mutação e correção verificada. Sem `node_modules` instalado,
+o módulo JS fica *bloqueado* com o comando de instalação — a Skill nunca instala nada sozinha.
+
 Ações avulsas continuam disponíveis: `/testforge init`, `audit`, `plan <área>`, `diff <branch>`,
 `unit`, `integration`, `e2e`, `regression`, `duplicates`, `quality`, `cleanup`, `coverage`, `mutation`.
 
