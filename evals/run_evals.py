@@ -475,6 +475,127 @@ def check_checkup_exec(exp: dict, python: str | None):
                json.dumps(checks, ensure_ascii=False))
 
 
+# --------------------------------------------------------------------------
+# Testes do que mudou e hook (v0.4)
+# --------------------------------------------------------------------------
+
+def _apply_edit(root: Path, e: dict):
+    f = root / e["file"]
+    if "append" in e:
+        f.write_text((f.read_text() if f.exists() else "") + e["append"])
+    else:
+        old, new = e["replace"]
+        f.write_text(f.read_text().replace(old, new, 1))
+
+
+def _hook(root: Path, action: str, event: dict, env_extra: dict | None = None) -> str:
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(root), "PYTHONDONTWRITEBYTECODE": "1", **(env_extra or {})}
+    proc = subprocess.run([sys.executable, str(SCRIPTS / "hook.py"), action], input=json.dumps(event), capture_output=True,
+                          text=True, env=env, timeout=300)
+    return proc.stdout.strip() if proc.returncode == 0 else f"ERRO rc={proc.returncode}"
+
+
+def check_changes_and_hook(exp: dict, python: str | None):
+    ch = exp["changes"]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _git_copy(Path(tmp))
+        if not shutil.which("git"):
+            record("novo", "alterações locais", None, "git indisponível")
+            return
+        _apply_edit(root, ch["prior_edit"])  # trabalho anterior do desenvolvedor
+        started = _hook(root, "start", {"session_id": "ev"})
+        record("hook", "start não escreve nada no contexto", started == "", started[:200])
+        stop0 = _hook(root, "stop", {"session_id": "ev", "stop_hook_active": False})
+        record("hook", "não cobra trabalho anterior à tarefa", stop0 == "", stop0[:200])
+        for e in ch["edits"]:
+            _apply_edit(root, e)
+
+        proc = subprocess.run([sys.executable, str(SCRIPTS / "changes.py"), str(root), "--no-write"], capture_output=True, text=True,
+                              env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+        try:
+            r = json.loads(proc.stdout)
+        except ValueError:
+            record("novo", "changes.py executa", False, proc.stderr[-300:])
+            return
+        for want in ch["must_include"]:
+            ok = any(all(i.get(k) == v for k, v in want.items()) for i in r["items"])
+            record("novo", f"aponta {want['kind']} {want.get('function') or want.get('file')}", ok)
+        for want in ch["must_not_include"]:
+            bad = [i["id"] for i in r["items"] if all(i.get(k) == v for k, v in want.items())]
+            record("novo", f"ignora {want.get('function') or want.get('file')} (sem regra alterada)", not bad, ", ".join(bad))
+
+        out = _hook(root, "stop", {"session_id": "ev", "stop_hook_active": False})
+        try:
+            block = json.loads(out)
+        except ValueError:
+            block = {}
+        record("hook", "bloqueia o encerramento quando a tarefa mudou regra sem teste", block.get("decision") == "block", out[:200])
+        reason = block.get("reason", "")
+        record("hook", "a instrução lista as funções novas e não o trabalho anterior",
+               "freteGratis" in reason and "pode_arquivar" in reason and "legado" not in reason, reason[:300])
+        record("hook", "não bloqueia de novo na mesma tarefa (stop_hook_active)",
+               _hook(root, "stop", {"session_id": "ev", "stop_hook_active": True}) == "")
+        record("hook", "TESTFORGE_HOOK=off desliga", _hook(root, "stop", {"session_id": "ev"}, {"TESTFORGE_HOOK": "off"}) == "")
+        record("hook", "sessão sem registro de início não é cobrada", _hook(root, "stop", {"session_id": "outra"}) == "")
+        bad_in = subprocess.run([sys.executable, str(SCRIPTS / "hook.py"), "stop"], input="lixo", capture_output=True, text=True,
+                                env={**os.environ, "CLAUDE_PROJECT_DIR": str(root)})
+        record("hook", "entrada inválida não interfere", bad_in.returncode == 0 and not bad_in.stdout.strip())
+
+        # instalador
+        settings = root / ".claude" / "settings.local.json"
+        settings.parent.mkdir(exist_ok=True)
+        other = {"permissions": {"allow": ["Bash(ls)"]}, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo outro"}]}]}}
+        settings.write_text(json.dumps(other))
+        inst = [sys.executable, str(SCRIPTS / "hook_install.py"), str(root)]
+        subprocess.run(inst, capture_output=True)
+        subprocess.run(inst, capture_output=True)
+        data = json.loads(settings.read_text())
+        ours = [h["command"] for ev in data["hooks"].values() for e in ev for h in e["hooks"] if "testforge-hook" in h["command"]]
+        record("hook", "instalação idempotente com start e stop", len(ours) == 2, json.dumps(ours))
+        record("hook", "instalação preserva outros hooks e permissões",
+               data["permissions"] == other["permissions"] and any(h["command"] == "echo outro" for e in data["hooks"]["Stop"] for h in e["hooks"]))
+        subprocess.run(inst + ["--remove"], capture_output=True)
+        record("hook", "remoção devolve a configuração original", json.loads(settings.read_text()) == other)
+        (root / ".claude" / "settings.json").write_text("{quebrado")
+        rc = subprocess.run(inst + ["--shared"], capture_output=True).returncode
+        record("hook", "JSON inválido é recusado sem alterar o arquivo", rc == 2 and (root / ".claude" / "settings.json").read_text() == "{quebrado")
+        (root / ".claude" / "settings.json").unlink()
+        settings.unlink()
+
+        if not python:
+            record("novo", "ciclo novo → verify com execução", None, "use --python para executar")
+            return
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PATH": f"{Path(python).parent}{os.pathsep}{os.environ.get('PATH', '')}"}
+        proc = subprocess.run([sys.executable, str(SCRIPTS / "changes.py"), str(root), "--run", "--files", "servicos/documentos"],
+                              capture_output=True, text=True, env=env, timeout=1800)
+        plans = sorted((root / "reports" / "testforge").glob("changes-*/fix-plan.json"))
+        if not plans:
+            record("novo", "changes.py --run grava o plano", False, proc.stderr[-300:])
+            return
+        plan = json.loads(plans[-1].read_text())
+        fx = ch["fix_python"]
+        item = next((i for i in plan["items"] if i.get("function") == fx["item_function"] and i["kind"] == "funcao"), None)
+        record("novo", "plano com linha de base registrada", bool(plan["baselines"]) and item is not None)
+        if not item:
+            return
+
+        def verify() -> tuple[int, dict]:
+            pr = subprocess.run([sys.executable, str(SCRIPTS / "fix_plan.py"), "verify", item["id"], "--root", str(root),
+                                 "--plan", str(plans[-1])], capture_output=True, text=True, env=env, timeout=1800)
+            it = next(i for i in json.loads(plans[-1].read_text())["items"] if i["id"] == item["id"])
+            return pr.returncode, it
+
+        tf = root / fx["test_file"]
+        tf.write_text(fx["bad"])
+        rc, it = verify()
+        record("novo", "teste que só chama a função (assert True) é rejeitado", rc != 0 and it["status"] == "falhou_verificacao",
+               json.dumps(it.get("verification", {}).get("checks"), ensure_ascii=False))
+        tf.write_text(fx["good"])
+        rc, it = verify()
+        record("novo", "testes com resultado verificado são aceitos", rc == 0 and it["status"] == "corrigido",
+               json.dumps(it.get("verification", {}).get("checks"), ensure_ascii=False))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--python", help="interpretador com fastapi, httpx, flask, django e pytest instalados")
@@ -498,6 +619,7 @@ def main() -> int:
     check_config_init()
     check_checkup_static(exp)
     check_checkup_exec(exp, args.python)
+    check_changes_and_hook(exp, args.python)
 
     width = max(len(r["area"]) for r in RESULTS)
     for r in RESULTS:

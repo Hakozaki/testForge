@@ -740,5 +740,67 @@
       "bad": "\ndescribe(\"desconto na fronteira\", () => {\n  it(\"compra média ganha desconto\", () => {\n    expect(desconto(7)).toBe(10);\n  });\n});\n",
       "good": "\ndescribe(\"desconto na fronteira\", () => {\n  it(\"com 3 itens ganha desconto\", () => {\n    expect(desconto(3)).toBe(10);\n  });\n\n  it(\"com 2 itens não ganha desconto\", () => {\n    expect(desconto(2)).toBe(0);\n  });\n});\n"
     }
+  },
+  "changes": {
+    "edits": [
+      {
+        "file": "web/painel/src/regras.ts",
+        "append": "\nexport const FRETE_GRATIS_MINIMO = 150;\n\nexport function freteGratis(total: number, regiao: string): boolean {\n  if (regiao === \"norte\") {\n    return false;\n  }\n  return total >= FRETE_GRATIS_MINIMO;\n}\n\nexport function rotulo(texto: string): string {\n  return texto.toUpperCase();\n}\n"
+      },
+      {
+        "file": "servicos/documentos/app/regras.py",
+        "append": "\n\ndef pode_arquivar(dias_sem_uso: int, fixado: bool) -> bool:\n    if fixado:\n        return False\n    return dias_sem_uso > 90\n"
+      },
+      {
+        "file": "web/painel/src/Contador.tsx",
+        "replace": [
+          "Atualizado há 5 minutos",
+          "Atualizado agora"
+        ]
+      },
+      {
+        "file": "web/painel/src/estilos.css",
+        "append": ".contador{color:red}\n"
+      }
+    ],
+    "prior_edit": {
+      "file": "servicos/cadastro/cadastro/regras.py",
+      "append": "\n\ndef legado(x):\n    return x > 3\n"
+    },
+    "must_include": [
+      {
+        "kind": "funcao",
+        "function": "freteGratis"
+      },
+      {
+        "kind": "funcao",
+        "function": "pode_arquivar"
+      },
+      {
+        "kind": "fronteira",
+        "file": "web/painel/src/regras.ts"
+      },
+      {
+        "kind": "fronteira",
+        "file": "servicos/documentos/app/regras.py"
+      }
+    ],
+    "must_not_include": [
+      {
+        "function": "rotulo"
+      },
+      {
+        "function": "Contador"
+      },
+      {
+        "file": "web/painel/src/Contador.tsx"
+      }
+    ],
+    "fix_python": {
+      "item_function": "pode_arquivar",
+      "test_file": "servicos/documentos/tests/test_arquivamento.py",
+      "bad": "from app.regras import pode_arquivar\n\n\ndef test_arquiva():\n    pode_arquivar(100, False)\n    assert True\n",
+      "good": "from app.regras import pode_arquivar\n\n\ndef test_arquiva_apos_90_dias():\n    assert pode_arquivar(91, False) is True\n\n\ndef test_nao_arquiva_com_90_dias():\n    assert pode_arquivar(90, False) is False\n\n\ndef test_documento_fixado_nunca_arquiva():\n    assert pode_arquivar(500, True) is False\n"
+    }
   }
 }

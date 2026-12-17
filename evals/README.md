@@ -54,3 +54,8 @@ base deve passar e a mutação de `PrazoPolicy` deve sobreviver.
 - `fix`: correção ruim rejeitada, correção boa aceita, correção que quebra outro teste rejeitada,
   novo check-up registra o item como resolvido (Python e TypeScript);
 - frontend sem `node_modules` resulta em *bloqueado* (nunca instala por conta própria).
+- `novo`: aponta funções com lógica e fronteiras alteradas sem teste; ignora texto, estilo e funções sem decisão;
+  com Python, rejeita teste que só chama a função e aceita testes que verificam o resultado;
+- hook: mudo no início da tarefa, não cobra trabalho anterior, bloqueia uma única vez quando a tarefa muda regra
+  sem teste, respeita `TESTFORGE_HOOK=off` e entrada inválida; instalador idempotente, preserva outros hooks,
+  remove só o que é dele e recusa JSON inválido.
