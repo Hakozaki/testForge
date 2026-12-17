@@ -1,0 +1,44 @@
+# testforge.yml — copie para a raiz do repositório e ajuste.
+# Caminhos são relativos à raiz do projeto. NUNCA inclua credenciais aqui:
+# referencie apenas NOMES de variáveis de ambiente.
+# Valide com: python3 <skill>/scripts/config_check.py .
+
+version: 1
+
+# audit      → somente leitura
+# assist     → cria e melhora testes; exclusões apenas propostas (padrão)
+# autonomous → permite consolidar/excluir testes se policy.allow_duplicate_removal: true
+mode: assist
+
+# Omita "modules" para descoberta automática.
+# language: java | python | javascript | typescript
+# framework: auto | none | spring-boot | quarkus | micronaut | fastapi | flask | django | react ...
+# test_command (opcional): sobrescreve o comando descoberto.
+modules:
+  - path: servicos/processos
+    language: java
+    framework: auto
+  - path: servicos/documentos
+    language: python
+    framework: fastapi
+  - path: servicos/cadastro
+    language: python
+    framework: flask
+  - path: servicos/portal
+    language: python
+    framework: django
+    # test_command: python manage.py test --settings=portal.settings_test
+
+e2e:
+  runner: playwright          # playwright | cypress | http | none
+  base_url_env: TEST_BASE_URL # nome da variável, não a URL
+  browsers: [chromium]
+
+policy:
+  allow_duplicate_removal: false     # só tem efeito em mode: autonomous
+  allow_production_edits: false      # mantido false: a Skill não altera produção
+  require_isolated_environment: true # bloqueia integração/E2E fora de ambiente de teste
+
+reports:
+  directory: reports/testforge       # adicione ao .gitignore
+  formats: [markdown, json]
