@@ -284,6 +284,157 @@ def check_exec(exp: dict, python: str | None):
             record("defeitos", f"{d['id']}: {d['why']}", ok, f"{r['status']} falhas={failed}")
 
 
+# --------------------------------------------------------------------------
+# Check-up e fix (v0.2)
+# --------------------------------------------------------------------------
+
+def _git_copy(tmp: Path, keep_config: bool = True) -> Path:
+    root = _copy_fixture(tmp)
+    if not keep_config:
+        (root / "testforge.yml").unlink()
+    if shutil.which("git"):
+        for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.email=e@e", "-c", "user.name=e", "commit", "-qm", "base"]):
+            subprocess.run(["git", *cmd], cwd=root, capture_output=True)
+    return root
+
+
+def _checkup(root: Path, env: dict, *extra: str) -> tuple[dict, dict, Path]:
+    proc = subprocess.run([sys.executable, str(SCRIPTS / "checkup.py"), str(root), *extra], capture_output=True, text=True,
+                          env=env, timeout=1800)
+    dirs = sorted((root / "reports" / "testforge").glob("checkup-*"))
+    if proc.returncode != 0 or not dirs:
+        raise RuntimeError(proc.stderr[-500:] or proc.stdout[-500:])
+    d = dirs[-1]
+    return json.loads((d / "checkup.json").read_text()), json.loads((d / "fix-plan.json").read_text()), d
+
+
+def _item_matches(item: dict, want: dict, exec_mode: bool) -> bool:
+    for k, v in want.items():
+        if k == "confirmation_exec":
+            if exec_mode and item.get("confirmation") != v:
+                return False
+        elif k == "also":
+            if not set(v) <= {a["signal"] for a in item.get("also", [])}:
+                return False
+        elif item.get(k) != v:
+            return False
+    return True
+
+
+def check_config_init():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _git_copy(Path(tmp), keep_config=False)
+        before = snapshot(root)
+        proc = subprocess.run([sys.executable, str(SCRIPTS / "config_init.py"), str(root), "--write"], capture_output=True, text=True)
+        out = json.loads(proc.stdout or "{}")
+        record("check-up", "config_init gera testforge.yml válido", out.get("validation", {}).get("status") == "valida"
+               and "testforge.yml" in out.get("written", []))
+        record("check-up", "config_init protege reports/ no .gitignore", "reports/" in (root / ".gitignore").read_text())
+        after = snapshot(root)
+        changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+        record("check-up", "config_init altera só testforge.yml e .gitignore", changed <= {"testforge.yml", ".gitignore"}, ", ".join(sorted(changed)))
+        cfg = check_config(root)
+        mods = sorted(m["path"] for m in cfg["effective"]["modules"])
+        record("check-up", "configuração gerada contém os 4 módulos", mods == sorted(json.loads((HERE / "expected" / "monorepo.json").read_text())["discovery"]))
+        original = (root / "testforge.yml").read_text()
+        proc = subprocess.run([sys.executable, str(SCRIPTS / "config_init.py"), str(root), "--write"], capture_output=True, text=True)
+        record("check-up", "config_init nunca sobrescreve testforge.yml existente",
+               (root / "testforge.yml").read_text() == original and "skipped" in json.loads(proc.stdout or "{}"))
+
+
+def check_checkup_static(exp: dict):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _git_copy(Path(tmp))
+        env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+        try:
+            result, plan, d = _checkup(root, env, "--no-run")
+        except RuntimeError as exc:
+            record("check-up", "check-up estático executa", False, str(exc))
+            return
+        record("check-up", "check-up estático gera painel, JSON e plano",
+               all((d / f).exists() for f in ("checkup.md", "checkup.json", "fix-plan.json")))
+        record("check-up", "check-up estático não altera o projeto", not result["integrity"]["changed_by_run"],
+               ", ".join(result["integrity"]["changed_by_run"]))
+        for want in exp["checkup"]["fix_items_include"]:
+            ok = any(_item_matches(i, want, False) for i in plan["items"])
+            record("check-up", f"plano inclui {want.get('signal') or 'fronteira'} em {want['module']}", ok)
+        for want in exp["checkup"]["fix_items_exclude"]:
+            bad = [i["id"] for i in plan["items"] if all(i.get(k) == v for k, v in want.items())]
+            record("check-up", f"plano não inclui {want.get('signal') or want.get('kind')} em {want['module']}", not bad, ", ".join(bad))
+        ids = [i["id"] for i in plan["items"]]
+        prios = [i["priority"] for i in plan["items"]]
+        record("check-up", "itens ordenados por prioridade e com IDs únicos", prios == sorted(prios) and len(ids) == len(set(ids)))
+        record("check-up", "um item por teste (sinais agrupados)",
+               len({i["test"] for i in plan["items"] if i["kind"] == "qualidade"}) == sum(1 for i in plan["items"] if i["kind"] == "qualidade"))
+
+
+def check_checkup_exec(exp: dict, python: str | None):
+    if not python:
+        record("check-up", "check-up com execução, mutação e fix", None, "use --python para executar")
+        return
+    ck = exp["checkup"]
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PATH": f"{Path(python).parent}{os.pathsep}{os.environ.get('PATH', '')}"}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _git_copy(Path(tmp))
+        try:
+            result, plan, d = _checkup(root, env)
+        except RuntimeError as exc:
+            record("check-up", "check-up completo executa", False, str(exc))
+            return
+        mods = {m["path"]: m for m in result["modules"]}
+        for path, want in ck["baseline_exec"].items():
+            got = (mods.get(path, {}).get("baseline") or {}).get("status")
+            if path.endswith("processos") and shutil.which("mvn"):
+                want = "aprovado"
+            record("check-up", f"linha de base {path}: {want}", got == want, str(got))
+        for want in ck["fix_items_include"]:
+            w = dict(want)
+            if w.get("confirmation_exec") == "nao_sondada" and shutil.which("mvn"):
+                w["confirmation_exec"] = "sobreviveu"
+            ok = any(_item_matches(i, w, True) for i in plan["items"])
+            record("check-up", f"execução: {want.get('signal') or 'fronteira ' + want.get('confirmation_exec', '')} em {want['module']}", ok)
+        record("check-up", "execução do check-up não altera o projeto", not result["integrity"]["changed_by_run"],
+               ", ".join(result["integrity"]["changed_by_run"]))
+
+        fx = ck["fix"]
+        item = next((i for i in plan["items"] if i["kind"] == "fronteira" and i["file"] == fx["boundary_file"]), None)
+        if not item:
+            record("fix", "item de fronteira do portal no plano", False)
+            return
+
+        def verify(item_id: str) -> tuple[int, dict]:
+            proc = subprocess.run([sys.executable, str(SCRIPTS / "fix_plan.py"), "verify", item_id, "--root", str(root)],
+                                  capture_output=True, text=True, env=env, timeout=1800)
+            p = json.loads((d / "fix-plan.json").read_text())
+            return proc.returncode, next(i for i in p["items"] if i["id"] == item_id)
+
+        test_file = root / fx["test_file"]
+        original = test_file.read_text()
+        test_file.write_text(original + fx["bad"])
+        rc, it = verify(item["id"])
+        record("fix", "correção que não toca a fronteira é rejeitada", rc != 0 and it["status"] == "falhou_verificacao",
+               json.dumps(it.get("verification", {}).get("checks"), ensure_ascii=False))
+        test_file.write_text(original + fx["good"])
+        rc, it = verify(item["id"])
+        record("fix", "correção com os dois lados da fronteira é aceita", rc == 0 and it["status"] == "corrigido",
+               json.dumps(it.get("verification", {}).get("checks"), ensure_ascii=False))
+        br = fx["breaking"]
+        bf = root / br["file"]
+        good_text = bf.read_text()
+        bf.write_text(good_text.replace(br["find"], br["replace"], 1))
+        rc, it = verify(item["id"])
+        record("fix", "correção que quebra outro teste é rejeitada", rc != 0 and it["status"] == "falhou_verificacao")
+        bf.write_text(good_text)
+        verify(item["id"])
+        nxt = subprocess.run([sys.executable, str(SCRIPTS / "fix_plan.py"), "next", "--module", fx["module"], "--root", str(root)],
+                             capture_output=True, text=True, env=env)
+        record("fix", "next pula itens corrigidos", item["id"] not in nxt.stdout)
+        result2, _, _ = _checkup(root, env, "--module", fx["module"])
+        delta = result2.get("delta") or {}
+        record("fix", "novo check-up registra a fronteira como resolvida", item["key"] in delta.get("resolved", []),
+               json.dumps(delta, ensure_ascii=False)[:300])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--python", help="interpretador com fastapi, httpx, flask, django e pytest instalados")
@@ -298,6 +449,9 @@ def main() -> int:
     check_audit_readonly()
     check_run_and_compare()
     check_exec(exp, args.python)
+    check_config_init()
+    check_checkup_static(exp)
+    check_checkup_exec(exp, args.python)
 
     width = max(len(r["area"]) for r in RESULTS)
     for r in RESULTS:

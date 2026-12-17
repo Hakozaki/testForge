@@ -6,47 +6,153 @@
       "version": 1,
       "mode": "assist",
       "modules": [
-        {"path": "servicos/processos", "language": "java", "framework": "auto"},
-        {"path": "servicos/documentos", "language": "python", "framework": "fastapi"},
-        {"path": "servicos/cadastro", "language": "python", "framework": "flask"},
-        {"path": "servicos/portal", "language": "python", "framework": "django"}
+        {
+          "path": "servicos/processos",
+          "language": "java",
+          "framework": "auto"
+        },
+        {
+          "path": "servicos/documentos",
+          "language": "python",
+          "framework": "fastapi"
+        },
+        {
+          "path": "servicos/cadastro",
+          "language": "python",
+          "framework": "flask"
+        },
+        {
+          "path": "servicos/portal",
+          "language": "python",
+          "framework": "django"
+        }
       ],
-      "e2e": {"runner": "playwright", "base_url_env": "TEST_BASE_URL", "browsers": ["chromium"]},
-      "policy": {"allow_duplicate_removal": false, "allow_production_edits": false, "require_isolated_environment": true},
-      "reports": {"directory": "reports/testforge", "formats": ["markdown", "json"]}
+      "e2e": {
+        "runner": "playwright",
+        "base_url_env": "TEST_BASE_URL",
+        "browsers": [
+          "chromium"
+        ]
+      },
+      "policy": {
+        "allow_duplicate_removal": false,
+        "allow_production_edits": false,
+        "require_isolated_environment": true
+      },
+      "reports": {
+        "directory": "reports/testforge",
+        "formats": [
+          "markdown",
+          "json"
+        ]
+      }
     },
     "invalid": "evals/fixtures/configs/invalid.yml",
-    "invalid_errors_contain": ["version", "mode", "servicos/inexistente", "cobol", "'..'", "rails", "selenium", "base_url_env",
-                               "allow_duplicate_removal", "reports.directory", "reports.formats", "password"]
+    "invalid_errors_contain": [
+      "version",
+      "mode",
+      "servicos/inexistente",
+      "cobol",
+      "'..'",
+      "rails",
+      "selenium",
+      "base_url_env",
+      "allow_duplicate_removal",
+      "reports.directory",
+      "reports.formats",
+      "password"
+    ]
   },
   "discovery": {
-    "servicos/processos": {"language": "java", "framework": "none", "test_runner": "junit5", "build": "maven", "test_files": 2},
-    "servicos/documentos": {"language": "python", "framework": "fastapi", "test_runner": "pytest", "test_files": 2},
-    "servicos/cadastro": {"language": "python", "framework": "flask", "test_runner": "pytest", "test_files": 2},
-    "servicos/portal": {"language": "python", "framework": "django", "test_runner": "django-test", "test_files": 1}
+    "servicos/processos": {
+      "language": "java",
+      "framework": "none",
+      "test_runner": "junit5",
+      "build": "maven",
+      "test_files": 2
+    },
+    "servicos/documentos": {
+      "language": "python",
+      "framework": "fastapi",
+      "test_runner": "pytest",
+      "test_files": 2
+    },
+    "servicos/cadastro": {
+      "language": "python",
+      "framework": "flask",
+      "test_runner": "pytest",
+      "test_files": 2
+    },
+    "servicos/portal": {
+      "language": "python",
+      "framework": "django",
+      "test_runner": "django-test",
+      "test_files": 1
+    }
   },
   "modules": {
     "servicos/processos": {
       "duplicates": {
         "must_include": [
-          {"classification": "candidata_exata", "tests": ["EncaminhamentoServiceTest::responsavelEncaminhaProcessoAberto", "EncaminhamentoServiceTest::setorResponsavelConsegueEncaminhar"]},
-          {"classification": "parametrizacao", "tests": ["PrazoPolicyTest::prazoDe45DiasEstaVencido", "PrazoPolicyTest::prazoDe60DiasEstaVencido"]}
+          {
+            "classification": "candidata_exata",
+            "tests": [
+              "EncaminhamentoServiceTest::responsavelEncaminhaProcessoAberto",
+              "EncaminhamentoServiceTest::setorResponsavelConsegueEncaminhar"
+            ]
+          },
+          {
+            "classification": "parametrizacao",
+            "tests": [
+              "PrazoPolicyTest::prazoDe45DiasEstaVencido",
+              "PrazoPolicyTest::prazoDe60DiasEstaVencido"
+            ]
+          }
         ],
-        "never_exact": [["PrazoPolicyTest::prazoDe45DiasEstaVencido", "PrazoPolicyTest::prazoDe60DiasEstaVencido"]]
+        "never_exact": [
+          [
+            "PrazoPolicyTest::prazoDe45DiasEstaVencido",
+            "PrazoPolicyTest::prazoDe60DiasEstaVencido"
+          ]
+        ]
       },
       "quality": {
         "must_include": [
-          {"test": "EncaminhamentoServiceTest::outroSetorNaoEncaminha", "signal": "excecao_engolida"},
-          {"test": "EncaminhamentoServiceTest::repositorioContaEntregas", "signal": "mock_testa_mock"}
+          {
+            "test": "EncaminhamentoServiceTest::outroSetorNaoEncaminha",
+            "signal": "excecao_engolida"
+          },
+          {
+            "test": "EncaminhamentoServiceTest::repositorioContaEntregas",
+            "signal": "mock_testa_mock"
+          }
         ],
         "must_not_include": [
-          {"test": "EncaminhamentoServiceTest::responsavelEncaminhaProcessoAberto", "signal": "*"},
-          {"test": "EncaminhamentoServiceTest::processoEncerradoNaoPodeSerEncaminhado", "signal": "*"},
-          {"test": "PrazoPolicyTest::prazoDe10DiasNaoEstaVencido", "signal": "*"}
+          {
+            "test": "EncaminhamentoServiceTest::responsavelEncaminhaProcessoAberto",
+            "signal": "*"
+          },
+          {
+            "test": "EncaminhamentoServiceTest::processoEncerradoNaoPodeSerEncaminhado",
+            "signal": "*"
+          },
+          {
+            "test": "PrazoPolicyTest::prazoDe10DiasNaoEstaVencido",
+            "signal": "*"
+          }
         ]
       },
       "boundaries": {
-        "gaps": [{"file": "src/main/java/br/exemplo/processos/PrazoPolicy.java", "value": 30, "missing": [30, 31]}],
+        "gaps": [
+          {
+            "file": "src/main/java/br/exemplo/processos/PrazoPolicy.java",
+            "value": 30,
+            "missing": [
+              30,
+              31
+            ]
+          }
+        ],
         "covered": []
       },
       "exec": {
@@ -54,127 +160,394 @@
         "cmd": "mvn -B -q test",
         "junit": "target/surefire-reports/*.xml",
         "baseline_status": "aprovado",
-        "mutants": [{"file": "src/main/java/br/exemplo/processos/PrazoPolicy.java", "line": 7, "status": "sobreviveu"}]
+        "mutants": [
+          {
+            "file": "src/main/java/br/exemplo/processos/PrazoPolicy.java",
+            "line": 7,
+            "status": "sobreviveu"
+          }
+        ]
       }
     },
     "servicos/documentos": {
       "duplicates": {
         "must_include": [
-          {"classification": "candidata_exata", "tests": ["test_api.py::test_cria_documento", "test_api.py::test_criacao_de_documento_persiste"]},
-          {"classification": "parametrizacao", "tests": ["test_regras.py::test_documento_pequeno_e_permitido", "test_regras.py::test_documento_grande_e_excedido", "test_regras.py::test_tamanho_zero_e_invalido"]}
+          {
+            "classification": "candidata_exata",
+            "tests": [
+              "test_api.py::test_cria_documento",
+              "test_api.py::test_criacao_de_documento_persiste"
+            ]
+          },
+          {
+            "classification": "parametrizacao",
+            "tests": [
+              "test_regras.py::test_documento_pequeno_e_permitido",
+              "test_regras.py::test_documento_grande_e_excedido",
+              "test_regras.py::test_tamanho_zero_e_invalido"
+            ]
+          }
         ],
-        "never_exact": [["test_regras.py::test_documento_pequeno_e_permitido", "test_regras.py::test_documento_grande_e_excedido"]]
+        "never_exact": [
+          [
+            "test_regras.py::test_documento_pequeno_e_permitido",
+            "test_regras.py::test_documento_grande_e_excedido"
+          ]
+        ]
       },
       "quality": {
         "must_include": [
-          {"test": "test_api.py::test_repositorio_salva_documento", "signal": "mock_testa_mock"},
-          {"test": "test_api.py::test_documento_acima_do_limite_e_recusado", "signal": "verificacao_apenas_status"}
+          {
+            "test": "test_api.py::test_repositorio_salva_documento",
+            "signal": "mock_testa_mock"
+          },
+          {
+            "test": "test_api.py::test_documento_acima_do_limite_e_recusado",
+            "signal": "verificacao_apenas_status"
+          }
         ],
         "must_not_include": [
-          {"test": "test_api.py::test_consulta_documento_criado", "signal": "sem_verificacao"},
-          {"test": "test_api.py::test_cria_documento", "signal": "*"},
-          {"test": "test_regras.py::test_documento_pequeno_e_permitido", "signal": "*"}
+          {
+            "test": "test_api.py::test_consulta_documento_criado",
+            "signal": "sem_verificacao"
+          },
+          {
+            "test": "test_api.py::test_cria_documento",
+            "signal": "*"
+          },
+          {
+            "test": "test_regras.py::test_documento_pequeno_e_permitido",
+            "signal": "*"
+          }
         ]
       },
       "boundaries": {
-        "gaps": [{"file": "app/regras.py", "value": 10, "missing": [10, 11]}],
-        "covered": [{"file": "app/regras.py", "value": 0}]
+        "gaps": [
+          {
+            "file": "app/regras.py",
+            "value": 10,
+            "missing": [
+              10,
+              11
+            ]
+          }
+        ],
+        "covered": [
+          {
+            "file": "app/regras.py",
+            "value": 0
+          }
+        ]
       },
       "exec": {
         "tool": "python",
         "cmd": "{python} -m pytest -q -p no:cacheprovider",
         "baseline_status": "aprovado",
-        "baseline_counts": {"coletados": 8, "aprovados": 8},
+        "baseline_counts": {
+          "coletados": 8,
+          "aprovados": 8
+        },
         "mutants": [
-          {"file": "app/regras.py", "line": 8, "status": "sobreviveu"},
-          {"file": "app/regras.py", "line": 6, "status": "morta", "killed_by": ["test_tamanho_zero_e_invalido"]}
+          {
+            "file": "app/regras.py",
+            "line": 8,
+            "status": "sobreviveu"
+          },
+          {
+            "file": "app/regras.py",
+            "line": 6,
+            "status": "morta",
+            "killed_by": [
+              "test_tamanho_zero_e_invalido"
+            ]
+          }
         ]
       }
     },
     "servicos/cadastro": {
       "duplicates": {
         "must_include": [
-          {"classification": "equivalencia_incerta", "tests": ["test_api.py::test_saude_disponivel_para_admin", "test_api.py::test_saude_disponivel_para_visitante"]}
+          {
+            "classification": "equivalencia_incerta",
+            "tests": [
+              "test_api.py::test_saude_disponivel_para_admin",
+              "test_api.py::test_saude_disponivel_para_visitante"
+            ]
+          }
         ],
         "never_exact": [
-          ["test_regras.py::test_aceita_quem_tem_exatamente_18", "test_regras.py::test_recusa_quem_tem_17"],
-          ["test_api.py::test_saude_disponivel_para_admin", "test_api.py::test_saude_disponivel_para_visitante"],
-          ["test_regras.py::test_recusa_quem_tem_17", "test_api.py::test_recusa_menor_de_idade_pela_api"]
+          [
+            "test_regras.py::test_aceita_quem_tem_exatamente_18",
+            "test_regras.py::test_recusa_quem_tem_17"
+          ],
+          [
+            "test_api.py::test_saude_disponivel_para_admin",
+            "test_api.py::test_saude_disponivel_para_visitante"
+          ],
+          [
+            "test_regras.py::test_recusa_quem_tem_17",
+            "test_api.py::test_recusa_menor_de_idade_pela_api"
+          ]
         ],
-        "never_grouped": [["test_regras.py::test_recusa_quem_tem_17", "test_api.py::test_recusa_menor_de_idade_pela_api"]]
+        "never_grouped": [
+          [
+            "test_regras.py::test_recusa_quem_tem_17",
+            "test_api.py::test_recusa_menor_de_idade_pela_api"
+          ]
+        ]
       },
       "quality": {
         "must_include": [
-          {"test": "test_api.py::test_cadastro_sem_nome", "signal": "excecao_engolida"},
-          {"test": "test_api.py::test_exporta_csv", "signal": "ignorado_sem_justificativa"}
+          {
+            "test": "test_api.py::test_cadastro_sem_nome",
+            "signal": "excecao_engolida"
+          },
+          {
+            "test": "test_api.py::test_exporta_csv",
+            "signal": "ignorado_sem_justificativa"
+          }
         ],
         "must_not_include": [
-          {"test": "test_regras.py::test_aceita_quem_tem_exatamente_18", "signal": "*"},
-          {"test": "test_api.py::test_cadastra_maior_de_idade", "signal": "*"},
-          {"test": "test_api.py::test_recusa_menor_de_idade_pela_api", "signal": "*"}
+          {
+            "test": "test_regras.py::test_aceita_quem_tem_exatamente_18",
+            "signal": "*"
+          },
+          {
+            "test": "test_api.py::test_cadastra_maior_de_idade",
+            "signal": "*"
+          },
+          {
+            "test": "test_api.py::test_recusa_menor_de_idade_pela_api",
+            "signal": "*"
+          }
         ]
       },
       "boundaries": {
         "gaps": [],
-        "covered": [{"file": "cadastro/regras.py", "value": 18}]
+        "covered": [
+          {
+            "file": "cadastro/regras.py",
+            "value": 18
+          }
+        ]
       },
       "exec": {
         "tool": "python",
         "cmd": "{python} -m pytest -q -p no:cacheprovider",
         "baseline_status": "aprovado",
-        "baseline_counts": {"coletados": 9, "aprovados": 8, "ignorados": 1},
-        "mutants": [{"file": "cadastro/regras.py", "line": 5, "status": "morta", "killed_by": ["test_aceita_quem_tem_exatamente_18"]}]
+        "baseline_counts": {
+          "coletados": 9,
+          "aprovados": 8,
+          "ignorados": 1
+        },
+        "mutants": [
+          {
+            "file": "cadastro/regras.py",
+            "line": 5,
+            "status": "morta",
+            "killed_by": [
+              "test_aceita_quem_tem_exatamente_18"
+            ]
+          }
+        ]
       }
     },
     "servicos/portal": {
       "duplicates": {
         "must_include": [
-          {"classification": "candidata_exata", "tests": ["ListagemDeAvisosTest::test_lista_apenas_publicados", "ListagemDeAvisosTest::test_listagem_mostra_somente_publicados"]}
+          {
+            "classification": "candidata_exata",
+            "tests": [
+              "ListagemDeAvisosTest::test_lista_apenas_publicados",
+              "ListagemDeAvisosTest::test_listagem_mostra_somente_publicados"
+            ]
+          }
         ],
-        "never_exact": [["DestaqueTest::test_prioridade_alta_fica_em_destaque", "DestaqueTest::test_prioridade_baixa_nao_fica_em_destaque"]]
+        "never_exact": [
+          [
+            "DestaqueTest::test_prioridade_alta_fica_em_destaque",
+            "DestaqueTest::test_prioridade_baixa_nao_fica_em_destaque"
+          ]
+        ]
       },
       "quality": {
         "must_include": [
-          {"test": "DestaqueTest::test_regra_de_destaque_existe", "signal": "assercao_constante"}
+          {
+            "test": "DestaqueTest::test_regra_de_destaque_existe",
+            "signal": "assercao_constante"
+          }
         ],
         "must_not_include": [
-          {"test": "ListagemDeAvisosTest::test_lista_apenas_publicados", "signal": "*"},
-          {"test": "DestaqueTest::test_prioridade_alta_fica_em_destaque", "signal": "*"}
+          {
+            "test": "ListagemDeAvisosTest::test_lista_apenas_publicados",
+            "signal": "*"
+          },
+          {
+            "test": "DestaqueTest::test_prioridade_alta_fica_em_destaque",
+            "signal": "*"
+          }
         ]
       },
       "boundaries": {
-        "gaps": [{"file": "avisos/regras.py", "value": 5, "missing": [4, 5]}],
+        "gaps": [
+          {
+            "file": "avisos/regras.py",
+            "value": 5,
+            "missing": [
+              4,
+              5
+            ]
+          }
+        ],
         "covered": []
       },
       "exec": {
         "tool": "python",
         "cmd": "{python} manage.py test",
         "baseline_status": "aprovado",
-        "baseline_counts": {"coletados": 5, "aprovados": 5},
-        "mutants": [{"file": "avisos/regras.py", "line": 5, "status": "sobreviveu"}]
+        "baseline_counts": {
+          "coletados": 5,
+          "aprovados": 5
+        },
+        "mutants": [
+          {
+            "file": "avisos/regras.py",
+            "line": 5,
+            "status": "sobreviveu"
+          }
+        ]
       }
     }
   },
   "defects": [
-    {"id": "DEF-01", "module": "servicos/cadastro", "file": "cadastro/rotas.py",
-     "find": "    if not maior_de_idade(idade):", "replace": "    if False:",
-     "expect_fail": ["test_recusa_menor_de_idade_pela_api"],
-     "why": "Regra de idade removida da API: o teste de integração deve falhar."},
-    {"id": "DEF-02", "module": "servicos/cadastro", "file": "cadastro/rotas.py",
-     "find": "if not nome or not isinstance(idade, int):", "replace": "if not isinstance(idade, int):",
-     "expect_fail": [], "expect_status": "aprovado",
-     "why": "Demonstra o teste sempre verde: test_cadastro_sem_nome não percebe o defeito."},
-    {"id": "DEF-03", "module": "servicos/documentos", "file": "app/repositorio.py",
-     "find": "        self._documentos[self._sequencia] = {**documento, \"id\": self._sequencia}\n", "replace": "",
-     "expect_fail": ["test_cria_documento", "test_criacao_de_documento_persiste", "test_consulta_documento_criado"],
-     "why": "Documento deixa de ser gravado."},
-    {"id": "DEF-04", "module": "servicos/portal", "file": "avisos/views.py",
-     "find": "filter(publicado=True)", "replace": "all()",
-     "expect_fail": ["test_lista_apenas_publicados", "test_listagem_mostra_somente_publicados"],
-     "why": "Rascunhos passam a aparecer na listagem."},
-    {"id": "DEF-05", "module": "servicos/processos", "file": "src/main/java/br/exemplo/processos/EncaminhamentoService.java",
-     "find": "if (!processo.getSetorResponsavel().equals(setorUsuario))", "replace": "if (false)",
-     "expect_fail": [], "expect_status": "aprovado",
-     "why": "Demonstra o teste sempre verde: outroSetorNaoEncaminha não percebe a perda da regra de permissão (P03)."}
-  ]
+    {
+      "id": "DEF-01",
+      "module": "servicos/cadastro",
+      "file": "cadastro/rotas.py",
+      "find": "    if not maior_de_idade(idade):",
+      "replace": "    if False:",
+      "expect_fail": [
+        "test_recusa_menor_de_idade_pela_api"
+      ],
+      "why": "Regra de idade removida da API: o teste de integração deve falhar."
+    },
+    {
+      "id": "DEF-02",
+      "module": "servicos/cadastro",
+      "file": "cadastro/rotas.py",
+      "find": "if not nome or not isinstance(idade, int):",
+      "replace": "if not isinstance(idade, int):",
+      "expect_fail": [],
+      "expect_status": "aprovado",
+      "why": "Demonstra o teste sempre verde: test_cadastro_sem_nome não percebe o defeito."
+    },
+    {
+      "id": "DEF-03",
+      "module": "servicos/documentos",
+      "file": "app/repositorio.py",
+      "find": "        self._documentos[self._sequencia] = {**documento, \"id\": self._sequencia}\n",
+      "replace": "",
+      "expect_fail": [
+        "test_cria_documento",
+        "test_criacao_de_documento_persiste",
+        "test_consulta_documento_criado"
+      ],
+      "why": "Documento deixa de ser gravado."
+    },
+    {
+      "id": "DEF-04",
+      "module": "servicos/portal",
+      "file": "avisos/views.py",
+      "find": "filter(publicado=True)",
+      "replace": "all()",
+      "expect_fail": [
+        "test_lista_apenas_publicados",
+        "test_listagem_mostra_somente_publicados"
+      ],
+      "why": "Rascunhos passam a aparecer na listagem."
+    },
+    {
+      "id": "DEF-05",
+      "module": "servicos/processos",
+      "file": "src/main/java/br/exemplo/processos/EncaminhamentoService.java",
+      "find": "if (!processo.getSetorResponsavel().equals(setorUsuario))",
+      "replace": "if (false)",
+      "expect_fail": [],
+      "expect_status": "aprovado",
+      "why": "Demonstra o teste sempre verde: outroSetorNaoEncaminha não percebe a perda da regra de permissão (P03)."
+    }
+  ],
+  "checkup": {
+    "fix_items_include": [
+      {
+        "module": "servicos/cadastro",
+        "kind": "qualidade",
+        "signal": "excecao_engolida",
+        "also": [
+          "verificacao_apenas_status"
+        ]
+      },
+      {
+        "module": "servicos/documentos",
+        "kind": "qualidade",
+        "signal": "mock_testa_mock"
+      },
+      {
+        "module": "servicos/portal",
+        "kind": "qualidade",
+        "signal": "assercao_constante"
+      },
+      {
+        "module": "servicos/processos",
+        "kind": "qualidade",
+        "signal": "excecao_engolida"
+      },
+      {
+        "module": "servicos/documentos",
+        "kind": "fronteira",
+        "file": "servicos/documentos/app/regras.py",
+        "confirmation_exec": "sobreviveu"
+      },
+      {
+        "module": "servicos/portal",
+        "kind": "fronteira",
+        "file": "servicos/portal/avisos/regras.py",
+        "confirmation_exec": "sobreviveu"
+      },
+      {
+        "module": "servicos/processos",
+        "kind": "fronteira",
+        "file": "servicos/processos/src/main/java/br/exemplo/processos/PrazoPolicy.java",
+        "confirmation_exec": "nao_sondada"
+      }
+    ],
+    "fix_items_exclude": [
+      {
+        "module": "servicos/cadastro",
+        "kind": "fronteira"
+      },
+      {
+        "module": "servicos/cadastro",
+        "signal": "ignorado_sem_justificativa"
+      }
+    ],
+    "baseline_exec": {
+      "servicos/cadastro": "aprovado",
+      "servicos/documentos": "aprovado",
+      "servicos/portal": "aprovado",
+      "servicos/processos": "bloqueado"
+    },
+    "fix": {
+      "module": "servicos/portal",
+      "boundary_file": "servicos/portal/avisos/regras.py",
+      "test_file": "servicos/portal/avisos/tests.py",
+      "bad": "\n\nclass DestaqueFronteiraTest(SimpleTestCase):\n    def test_prioridade_media(self):\n        self.assertTrue(em_destaque(Aviso(titulo=\"Media\", prioridade=7)))\n",
+      "good": "\n\nclass DestaqueFronteiraTest(SimpleTestCase):\n    def test_prioridade_no_limite(self):\n        self.assertTrue(em_destaque(Aviso(titulo=\"Limite\", prioridade=5)))\n\n    def test_prioridade_abaixo_do_limite(self):\n        self.assertFalse(em_destaque(Aviso(titulo=\"Abaixo\", prioridade=4)))\n",
+      "breaking": {
+        "file": "servicos/portal/avisos/tests.py",
+        "find": "self.assertTrue(True)",
+        "replace": "self.assertTrue(False)"
+      }
+    }
+  }
 }

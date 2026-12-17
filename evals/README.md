@@ -43,4 +43,8 @@ base deve passar e a mutação de `PrazoPolicy` deve sobreviver.
 - fronteiras com e sem evidência;
 - auditoria somente leitura (hash antes/depois), determinismo entre duas execuções e contrato de saída;
 - bloqueios: comando inexistente, ambiente não identificado como teste, banco fora de teste;
-- comparação antes/depois (regressão nova × falha preexistente; bloqueio → inconclusivo).
+- comparação antes/depois (regressão nova × falha preexistente; bloqueio → inconclusivo);
+- `config_init`: configuração válida, `.gitignore`, nunca sobrescreve;
+- check-up estático e com execução: plano de correção, confirmação por mutação, integridade;
+- `fix`: correção ruim rejeitada, correção boa aceita, correção que quebra outro teste rejeitada,
+  novo check-up registra o item como resolvido.
