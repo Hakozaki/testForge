@@ -58,6 +58,9 @@ SIGNALS = {
     "ignorado_sem_justificativa": ("média", "Teste desativado sem motivo registrado.",
                                    "Lacuna de proteção invisível no relatório da CI.",
                                    "Registrar motivo e condição de reativação, ou corrigir e reativar."),
+    "teste_focado": ("alta", "Teste marcado com `.only` (ou fit/fdescribe).",
+                     "Na execução, os demais testes do arquivo deixam de rodar e a CI pode ficar verde sem eles.",
+                     "Remover o `.only`."),
     "ignorado": ("info", "Teste desativado com justificativa.", "Comportamento não protegido enquanto estiver desativado.",
                  "Conferir se a justificativa continua válida."),
     "relogio_nao_controlado": ("baixa", "O teste lê o relógio real.",
@@ -473,6 +476,157 @@ def check_java(case: TestCase, helpers: set[str], module: str | None) -> list[di
 
 
 # ==========================================================================
+# JavaScript / TypeScript (Vitest, Jest, Playwright, Cypress)
+# ==========================================================================
+
+JS_CHECK_NAMES = {"expect", "assert", "should", "and", "expectTypeOf", "assertType"}
+JS_SAFE_RECEIVERS = {"vi", "jest", "expect", "Math", "JSON", "Object", "Array", "Promise", "console", "Number", "String",
+                     "Boolean", "Date", "Symbol", "Reflect", "Error", "Set", "Map", "RegExp", "Intl", "URL", "test", "it"}
+JS_NEUTRAL_CALLS = {"require", "String", "Number", "Boolean", "Array", "Object", "Promise", "Symbol", "parseInt", "parseFloat",
+                    "describe", "it", "test", "beforeEach", "afterEach", "act", "waitFor", "async", "function", "if", "for",
+                    "while", "switch", "catch", "return", "typeof", "await"}
+JS_FAKE_CLOCK = re.compile(r"\b(useFakeTimers|setSystemTime|mockdate|MockDate|page\.clock|cy\.clock|clock\.install)\b")
+
+
+def js_helpers(sources: dict[str, list[Tok]], prefixes) -> set[str]:
+    """Funções declaradas nos arquivos de teste que contêm expect/assert."""
+    helpers = set()
+    for toks in sources.values():
+        n = len(toks)
+        for i, t in enumerate(toks):
+            name = None
+            if t.value == "function" and i + 1 < n and toks[i + 1].kind == "id":
+                name, k = toks[i + 1].value, i + 2
+            elif t.value in ("const", "let") and i + 3 < n and toks[i + 1].kind == "id" and toks[i + 2].value == "=":
+                name, k = toks[i + 1].value, i + 3
+            else:
+                continue
+            while k < n and toks[k].value not in ("{", ";"):
+                k += 1
+            if k < n and toks[k].value == "{":
+                s, e = _brace_block(toks, k)
+                if any(x.kind == "id" and (x.value in JS_CHECK_NAMES or x.value.lower().startswith(prefixes)) for x in toks[s:e]):
+                    helpers.add(name)
+    return helpers
+
+
+def _js_args(body: list[Tok], open_idx: int) -> tuple[list[Tok], int]:
+    depth = 0
+    for j in range(open_idx, len(body)):
+        v = body[j].value
+        if v in "([{":
+            depth += 1
+        elif v in ")]}":
+            depth -= 1
+            if depth == 0:
+                return body[open_idx + 1:j], j
+    return body[open_idx + 1:], len(body) - 1
+
+
+def check_js(case: TestCase, helpers: set[str], prefixes, file_text: str, module: str | None) -> list[dict]:
+    body: list[Tok] = case.node
+    out = []
+    mods = set(case.extra.get("modifiers", []))
+    inherited = set(case.extra.get("inherited", []))
+    fn = case.extra.get("framework_fn")
+    if "only" in mods or "describe.only" in inherited:
+        out.append(_finding("teste_focado", case, case.line, f"`{fn}.only` / describe focado.", module))
+    if mods & {"skip", "todo", "fixme"} or inherited & {"describe.skip", "describe.todo", "describe.fixme"}:
+        reason = case.extra.get("comment")
+        out.append(_finding("ignorado" if reason else "ignorado_sem_justificativa", case, case.line,
+                            f"Desativado ({', '.join(sorted(mods | inherited))})" + (f": {reason}" if reason else " sem comentário de motivo."),
+                            module))
+        return _dedupe(out)
+    if not body:
+        return _dedupe(out)
+    calls = _calls(body)
+    names = [m for _, m, _ in calls]
+
+    def is_check(name: str) -> bool:
+        return name in JS_CHECK_NAMES or name in helpers or name.lower().startswith(prefixes)
+
+    has_check = any(is_check(m) for m in names) or any(t.value == "should" for t in body)
+
+    # expect(<constante>) / expect(x).toBe(x)
+    for r, m, idx in calls:
+        if m != "expect" or r not in (None,):
+            continue
+        args, close = _js_args(body, idx + 1)
+        if len(args) == 1 and (args[0].kind in ("num", "str") or args[0].value in ("true", "false", "null", "undefined")):
+            out.append(_finding("assercao_constante", case, body[idx].line, f"`expect({args[0].value})` verifica uma constante.", module))
+            continue
+        if close + 3 < len(body) and body[close + 1].value == "." and body[close + 2].kind == "id" and body[close + 3].value == "(":
+            margs, _ = _js_args(body, close + 3)
+            if args and [t.value for t in margs] == [t.value for t in args] and body[close + 2].value in ("toBe", "toEqual", "toStrictEqual"):
+                out.append(_finding("assercao_constante", case, body[idx].line,
+                                    f"`expect({' '.join(t.value for t in args)}).{body[close + 2].value}(...)` compara o valor com ele mesmo.", module))
+
+    # try/catch
+    for i, t in enumerate(body):
+        if t.value != "try" or i + 1 >= len(body) or body[i + 1].value != "{":
+            continue
+        ts, te = _brace_block(body, i + 1)
+        try_check = any(x.kind == "id" and is_check(x.value) for x in body[ts:te])
+        try_fail = any(x.value in ("fail", "throw") for x in body[ts:te]) or "expect . assertions" in " ".join(x.value for x in body) \
+            or "expect . hasAssertions" in " ".join(x.value for x in body)
+        j = te + 1
+        if j < len(body) and body[j].value == "catch":
+            k = j + 1
+            if k < len(body) and body[k].value == "(":
+                _, k = _js_args(body, k)
+                k += 1
+            cs, ce = _brace_block(body, k)
+            ctoks = body[cs + 1:ce]
+            catch_check = any(x.kind == "id" and is_check(x.value) for x in ctoks)
+            catch_throw = any(x.value in ("throw", "fail") for x in ctoks)
+            if not catch_check and not catch_throw:
+                out.append(_finding("excecao_engolida", case, body[j].line, f"`catch` na linha {body[j].line} não propaga a falha.", module))
+            elif catch_check and not try_check and not try_fail:
+                out.append(_finding("excecao_sem_garantia", case, body[j].line,
+                                    "A verificação só ocorre no catch: sem `expect.assertions(n)` nem `rejects`/`toThrow`.", module))
+
+    if not has_check and not any(f["signal"] == "excecao_engolida" for f in out):
+        out.append(_finding("sem_verificacao", case, case.line, "Nenhum expect/assert/should ou verificador auxiliar encontrado.", module))
+
+    # mock que testa mock
+    mocks = set()
+    for i, t in enumerate(body):
+        if t.kind == "id" and i + 4 < len(body) and body[i + 1].value == "=" and body[i + 2].value in ("vi", "jest") \
+                and body[i + 3].value == "." and body[i + 4].value == "fn":
+            mocks.add(t.value)
+    if mocks and has_check:
+        app = [(r, m) for r, m, _ in calls
+               if not (is_check(m) or m in mocks or r in mocks or r in JS_SAFE_RECEIVERS or r == ")" or m in JS_NEUTRAL_CALLS
+                       or m.startswith(("toHave", "toBe", "toEqual", "toMatch", "toContain", "toThrow", "mock")))]
+        if not app:
+            out.append(_finding("mock_testa_mock", case, case.line, f"Apenas mocks são chamados: {', '.join(sorted(mocks))}.", module))
+
+    fake_clock = bool(JS_FAKE_CLOCK.search(file_text))
+    for r, m, idx in calls:
+        nxt = body[idx + 2].value if idx + 2 < len(body) else ""
+        if m in ("toThrow", "toThrowError") and nxt == ")":
+            out.append(_finding("excecao_generica", case, body[idx].line, f"`.{m}()` sem tipo nem mensagem aceita qualquer erro.", module))
+        if m == "waitForTimeout" or (r == "cy" and m == "wait" and body[idx + 2].kind == "num") or m in ("sleep", "delay") \
+                or (m == "setTimeout" and not fake_clock and any(x.value == "Promise" for x in body[max(0, idx - 8):idx])):
+            out.append(_finding("espera_fixa", case, body[idx].line, f"`{m}(...)`.", module))
+        if not fake_clock and ((r == "Date" and m == "now") or (r == "new" and m == "Date" and nxt == ")")):
+            out.append(_finding("relogio_nao_controlado", case, body[idx].line,
+                                "`Date.now()`/`new Date()` sem `vi.useFakeTimers`/`setSystemTime`.", module))
+
+    text = " ".join(t.value for t in body)
+    if re.search(r"\. (post|put|patch|delete) \(", text) or re.search(r"method : ['\"](POST|PUT|PATCH|DELETE)['\"]", text):
+        exp_args = []
+        for r, m, idx in calls:
+            if m == "expect" and r is None:
+                args, close = _js_args(body, idx + 1)
+                matcher = body[close + 2].value if close + 2 < len(body) else ""
+                exp_args.append((" ".join(t.value for t in args), matcher))
+        if exp_args and all(re.search(r"\b(status|statusCode|ok)\b", a) or mt == "toHaveStatus" for a, mt in exp_args):
+            out.append(_finding("verificacao_apenas_status", case, case.line, "Apenas o status da resposta é verificado.", module))
+    return _dedupe(out)
+
+
+# ==========================================================================
 
 
 def audit_quality(module_dir: Path, root: Path, module_name: str | None, prefixes=DEFAULT_HELPER_PREFIXES) -> dict:
@@ -489,13 +643,19 @@ def audit_quality(module_dir: Path, root: Path, module_name: str | None, prefixe
     for c in cases:
         by_file.setdefault(c.file, []).append(c)
     j_helpers = java_helpers(by_file, sources)
+    from testscan import js_tokens
+    js_files = {c.file for c in cases if c.language in ("typescript", "javascript")}
+    js_text = {f: read_text(root / f) for f in js_files}
+    s_helpers = js_helpers({f: js_tokens(t) for f, t in js_text.items()}, prefixes)
 
     findings = []
     for c in cases:
         if c.language == "python":
             findings += check_python(c, data["trees"].get(c.file), py_helpers, prefixes, module_name)
-        else:
+        elif c.language == "java":
             findings += check_java(c, j_helpers, module_name)
+        else:
+            findings += check_js(c, s_helpers, prefixes, js_text.get(c.file, ""), module_name)
     findings.sort(key=lambda f: (SEVERITY_ORDER.get(f["severity"], 9), f["file"], f["line"]))
     for n, f in enumerate(findings, 1):
         f["id"] = f"QA-{n:03d}"
@@ -503,7 +663,7 @@ def audit_quality(module_dir: Path, root: Path, module_name: str | None, prefixe
         "generated_at": now_iso(),
         "module": module_name,
         "tests_analyzed": len(cases),
-        "helpers_recognized": sorted(py_helpers | j_helpers),
+        "helpers_recognized": sorted(py_helpers | j_helpers | s_helpers),
         "findings": findings,
         "summary": {s: sum(1 for f in findings if f["signal"] == s) for s in SIGNALS if any(f["signal"] == s for f in findings)},
     }

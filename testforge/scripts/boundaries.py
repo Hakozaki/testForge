@@ -23,8 +23,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from testscan import java_tokens  # noqa: E402
-from tf_common import emit, is_java_test_file, is_python_test_file, now_iso, read_text, rel, walk_files  # noqa: E402
+from testscan import JS_SUFFIXES, java_tokens, js_tokens  # noqa: E402
+from tf_common import emit, is_java_test_file, is_js_test_file, is_python_test_file, now_iso, read_text, rel, walk_files  # noqa: E402
 
 FLIP = {">=": ">", ">": ">=", "<=": "<", "<": "<="}
 SWAP = {">=": "<=", "<=": ">=", ">": "<", "<": ">"}
@@ -101,8 +101,8 @@ def _java_test_evidence(toks, ev: TestEvidence):
                 v = _java_num(toks[i + 2].value)
                 if isinstance(v, int):
                     ev.offsets.add((t.value, v if toks[i + 1].value == "+" else -v))
-        elif t.kind == "str" and re.fullmatch(r"\"-?\d+\"", t.value):
-            ev.literals.add(int(t.value.strip('"')))
+        elif t.kind == "str" and re.fullmatch(r"([\"'`])-?\d+\1", t.value):
+            ev.literals.add(int(t.value[1:-1]))
 
 
 # --------------------------------------------------------------------------
@@ -231,7 +231,7 @@ def java_boundaries(files: list[Path], root: Path) -> list[dict]:
                 if i + 2 < len(toks) and toks[i + 2].value == "(":  # chamada genérica, não comparação
                     continue
                 value, cname, op = rv, rname, t.value
-            elif lv is not None and rv is None and (nxt.kind == "id" or nxt.value == "("):
+            elif lv is not None and rv is None and (nxt.kind == "id" or nxt.value == "(") and not (i >= 2 and toks[i - 2].value in JS_ARITH):
                 value, cname, op = lv, lname, SWAP[t.value]
             else:
                 continue
@@ -253,8 +253,162 @@ def java_boundaries(files: list[Path], root: Path) -> list[dict]:
     return found
 
 
+JS_SKIP_DIRS = {"e2e", "tests", "test", "__tests__", "__mocks__", "cypress", "playwright", "mocks", "fixtures", "stories"}
+JS_ARITH = {"*", "/", "+", "-", "%", "**", "<<", ">>"}
+JS_CONT = {"*", "/", "+", "-", "%", "**", "<<", ">>", "as", "?", ".", "?.", "??", "||", "&&"}
+
+
+def _js_const_name(name: str) -> bool:
+    return bool(re.fullmatch(r"[A-Z][A-Z0-9_]*", name))
+
+
+def _js_function_bodies(toks) -> dict[int, tuple[str, int]]:
+    """{índice do `{` do corpo: (nome, índice do `}`)} para `function f(...)`, `const f = (...) =>`,
+    `const f = async x =>`, `const f = function (...)` e métodos `f(...) {`."""
+    from testscan import _match_fwd
+    n = len(toks)
+    out = {}
+
+    def body_after_params(k: int):
+        if k >= n or toks[k].value != "(":
+            return None
+        pe = _match_fwd(toks, k)
+        j = pe + 1
+        while j < n and toks[j].value not in ("{", "=>", ";") and j - pe < 40:  # anotação de retorno
+            if toks[j].value in ("(", "[", "<") and toks[j].value != "<":
+                j = _match_fwd(toks, j)
+            j += 1
+        if j < n and toks[j].value == "=>":
+            j += 1
+        return j if j < n and toks[j].value == "{" else None
+
+    for i, t in enumerate(toks):
+        name, b = None, None
+        if t.value == "function" and i + 1 < n:
+            k = i + 1
+            if toks[k].kind == "id":
+                name, k = toks[k].value, k + 1
+            b = body_after_params(k)
+        elif t.value in ("const", "let", "var") and i + 3 < n and toks[i + 1].kind == "id":
+            k = i + 2
+            while k < n and toks[k].value != "=" and k - i < 30:
+                k += 1
+            k += 1
+            if k < n and toks[k].value == "async":
+                k += 1
+            if k < n and toks[k].value == "function":
+                k += 1
+            if k + 1 < n and toks[k].kind == "id" and toks[k + 1].value == "=>":
+                b = k + 2 if k + 2 < n and toks[k + 2].value == "{" else None
+            else:
+                b = body_after_params(k)
+            name = toks[i + 1].value
+        elif t.kind == "id" and i + 1 < n and toks[i + 1].value == "(" and (i == 0 or toks[i - 1].value in ("}", ";", "{", "async", "static", "get", "set", "public", "private", "protected")) \
+                and t.value not in ("if", "for", "while", "switch", "catch", "return", "function"):
+            name, b = t.value, body_after_params(i + 1)
+        if name and b is not None and b not in out:
+            out[b] = (name, _match_fwd(toks, b))
+    return out
+
+
+def js_boundaries(files: list[Path], root: Path) -> list[dict]:
+    tokenized = [(f, read_text(f), js_tokens(read_text(f))) for f in files]
+    consts = {}
+    for _, _, toks in tokenized:
+        n = len(toks)
+        for i, t in enumerate(toks):
+            if t.value not in ("const", "let") or i + 1 >= n or toks[i + 1].kind != "id" or not _js_const_name(toks[i + 1].value):
+                continue
+            j = i + 2
+            if j < n and toks[j].value == ":":  # anotação de tipo simples
+                j += 2
+            if j + 1 < n and toks[j].value == "=" and toks[j + 1].kind == "num" and (j + 2 >= n or toks[j + 2].value not in JS_CONT):
+                consts[toks[i + 1].value] = _java_num(toks[j + 1].value)
+    found = []
+    for f, text, toks in tokenized:
+        lines = text.splitlines()
+        n = len(toks)
+        bodies = _js_function_bodies(toks)
+        scopes: list[tuple[str, int]] = []  # (função, índice do `}` que fecha o corpo)
+        for i, t in enumerate(toks):
+            while scopes and i > scopes[-1][1]:
+                scopes.pop()
+            if i in bodies:
+                scopes.append(bodies[i])
+            func = scopes[-1][0] if scopes else None
+            if t.value not in FLIP or i == 0 or i + 1 >= n:
+                continue
+            prev, nxt = toks[i - 1], toks[i + 1]
+
+            def val(tok):
+                if tok.kind == "num":
+                    return _java_num(tok.value), None
+                if tok.kind == "id" and tok.value in consts:
+                    return consts[tok.value], tok.value
+                return None, None
+            rv, rname = val(nxt)
+            lv, lname = val(prev)
+            if rv is not None and lv is None and (prev.kind == "id" or prev.value in (")", "]")):
+                if i + 2 < n and toks[i + 2].value in ("(", ">", ",") or (i + 2 < n and toks[i + 2].value in JS_ARITH):
+                    continue  # genérico TS ou expressão composta (`7 * 86400`, `LIMITE + 1`)
+                value, cname, op, subject = rv, rname, t.value, prev
+            elif lv is not None and rv is None and (nxt.kind == "id" or nxt.value == "("):
+                value, cname, op, subject = lv, lname, SWAP[t.value], nxt
+            else:
+                continue
+            if subject.value in ("length", "size") and value in (0, 1):
+                continue  # vazio × não vazio: trivial
+            if t.value in (">", "<") and _jsx_tag(toks, i):
+                continue
+            # coluna: k-ésima ocorrência do operador na linha, conferida com os tokens
+            same_line = [x for x in toks if x.line == t.line and x.value == t.value]
+            k = sum(1 for x in toks[:i] if x.line == t.line and x.value == t.value)
+            line_text = lines[t.line - 1]
+            occ = [mm.start() for mm in re.finditer(re.escape(t.value) + r"(?![=>])", line_text)
+                   if not (t.value == ">" and mm.start() > 0 and line_text[mm.start() - 1] in "-=>")
+                   and not (t.value == "<" and mm.start() > 0 and line_text[mm.start() - 1] == "<")]
+            col = occ[k] if len(occ) == len(same_line) else None
+            found.append({
+                "file": rel(f, root), "line": t.line, "function": func,
+                "expression": line_text.strip(), "operator": op, "constant": cname, "value": value,
+                "mutation": {"file": rel(f, root), "line": t.line, "col": col, "original": t.value,
+                             "replacement": FLIP[t.value]} if col is not None else None,
+            })
+    return found
+
+
+def _jsx_tag(toks, i: int) -> bool:
+    """`>`/`<` que fecha ou abre uma tag JSX (`<div className="x">5`, `</p>`, `<br />`)."""
+    if toks[i].value == "<":
+        return i + 1 < len(toks) and (toks[i + 1].value == "/" or (toks[i + 1].kind == "id" and toks[i - 1].value in ("(", ">", "}", "return", "=", "?", ":", "&&")))
+    depth, j = 0, i - 1
+    while j >= 0 and i - j < 60:
+        v = toks[j].value
+        if v in ("}", ")"):
+            depth += 1
+        elif v in ("{", "("):
+            if depth == 0:
+                return False
+            depth -= 1
+        elif depth == 0 and v in (";",):
+            return False
+        elif depth == 0 and v == "<" and j + 1 < len(toks) and (toks[j + 1].kind == "id" or toks[j + 1].value == "/"):
+            before = toks[j - 1] if j else None
+            return before is None or before.kind not in ("id", "num") and before.value not in (")", "]")
+        j -= 1
+    return False
+
+
+def _is_js_prod(r: Path) -> bool:
+    name = r.name
+    if name.endswith(".d.ts") or re.search(r"\.(config|setup|stories|story)\.[cm]?[jt]sx?$", name) or name.startswith(("setupTests", "vite-env")):
+        return False
+    return not (set(p.lower() for p in r.parts[:-1]) & (JS_SKIP_DIRS | {"dist", "build", "coverage", "public"}))
+
+
 def analyze(module_dir: Path, root: Path, module_name: str | None) -> dict:
     py_prod, py_test, java_prod, java_test = [], [], [], []
+    js_prod, js_test = [], []
     for f in walk_files(module_dir):
         r = Path(rel(f, module_dir))
         if f.suffix == ".py":
@@ -264,6 +418,11 @@ def analyze(module_dir: Path, root: Path, module_name: str | None) -> dict:
                 py_prod.append(f)
         elif f.suffix == ".java":
             (java_test if is_java_test_file(r) else java_prod).append(f)
+        elif f.suffix in JS_SUFFIXES:
+            if is_js_test_file(r) or set(r.parts[:-1]) & {"__tests__", "e2e", "cypress"}:
+                js_test.append(f)
+            elif _is_js_prod(r):
+                js_prod.append(f)
     ev = TestEvidence()
     for f in py_test:
         try:
@@ -272,8 +431,10 @@ def analyze(module_dir: Path, root: Path, module_name: str | None) -> dict:
             pass
     for f in java_test:
         _java_test_evidence(java_tokens(read_text(f)), ev)
+    for f in js_test:
+        _java_test_evidence(js_tokens(read_text(f)), ev)
 
-    items = python_boundaries(py_prod, root) + java_boundaries(java_prod, root)
+    items = python_boundaries(py_prod, root) + java_boundaries(java_prod, root) + js_boundaries(js_prod, root)
     findings = []
     for item in items:
         req = required(item["operator"], item["value"])

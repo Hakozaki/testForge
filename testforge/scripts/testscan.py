@@ -20,8 +20,9 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tf_common import is_java_test_file, is_python_test_file, read_text, rel, walk_files
+from tf_common import is_java_test_file, is_js_test_file, is_python_test_file, read_text, rel, walk_files
 
+JS_SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"}
 TEST_ANNOTATIONS = {"Test", "ParameterizedTest", "RepeatedTest", "TestFactory", "TestTemplate"}
 SETUP_ANNOTATIONS = {"BeforeEach", "BeforeAll", "Before", "BeforeClass", "BeforeMethod"}
 UNITTEST_SETUP = {"setUp", "setUpClass", "setUpTestData", "asyncSetUp"}
@@ -422,6 +423,357 @@ def _find_line(lines, annotation_text, default):
 
 
 # ==========================================================================
+# JavaScript / TypeScript (Vitest, Jest, Playwright, Cypress)
+# ==========================================================================
+
+JS_TEST_FNS = {"it", "test", "specify", "xit", "fit", "xtest"}
+JS_DESCRIBE_FNS = {"describe", "xdescribe", "fdescribe", "context", "suite"}
+JS_HOOKS = {"beforeEach", "beforeAll", "before", "afterEach", "afterAll", "after"}
+JS_MODIFIERS = {"skip", "only", "todo", "concurrent", "fails", "each", "serial", "parallel", "fixme", "slow", "sequential", "failing"}
+_REGEX_PREV = set("(,=:[!&|?{};+-*%~^") | {"return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void",
+                                              "throw", "=>", "&&", "||", "??", "==", "===", "!=", "!==", "<=", ">=", "+=", "-=", "*=", "/="}  # sem < e >: `</tag>` em JSX não é regex
+_JS_PUNCT = sorted(["===", "!==", "**=", "...", "<<=", ">>=", ">>>", "=>", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "**",
+                    "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<"], key=len, reverse=True)
+_JS_ID = re.compile(r"[A-Za-z_$][\w$]*")
+_JS_NUM = re.compile(r"0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][-+]?\d+)?n?")
+
+
+def js_tokens(text: str, comments: list | None = None) -> list[Tok]:
+    """Analisador léxico JS/TS: strings, template literals, regex e comentários."""
+    toks: list[Tok] = []
+    i, line, n = 0, 1, len(text)
+    while i < n:
+        c = text[i]
+        if c == "\n":
+            line += 1
+            i += 1
+            continue
+        if c in " \t\r\f\v\ufeff":
+            i += 1
+            continue
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j == -1 else j
+            if comments is not None:
+                comments.append((line, text[i + 2:j].strip()))
+            i = j
+            continue
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j == -1 else j + 2
+            if comments is not None:
+                comments.append((line + text.count("\n", i, j), text[i + 2:j - 2].strip()))
+            line += text.count("\n", i, j)
+            i = j
+            continue
+        if c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            toks.append(Tok("str", text[i:j + 1], line))
+            i = j + 1
+            continue
+        if c == "`":
+            j, depth = i + 1, 0
+            while j < n:
+                ch = text[j]
+                if ch == "\\":
+                    j += 2
+                    continue
+                if depth == 0 and ch == "`":
+                    break
+                if ch == "$" and j + 1 < n and text[j + 1] == "{":
+                    depth += 1
+                    j += 2
+                    continue
+                if ch == "}" and depth:
+                    depth -= 1
+                j += 1
+            toks.append(Tok("str", text[i:j + 1], line))
+            line += text.count("\n", i, j + 1)
+            i = j + 1
+            continue
+        if c == "/" :
+            prev = toks[-1].value if toks else "("
+            if prev in _REGEX_PREV and not text.startswith("/>", i):
+                j, in_class, closed = i + 1, False, False
+                while j < n and text[j] != "\n":
+                    ch = text[j]
+                    if ch == "\\":
+                        j += 2
+                        continue
+                    if ch == "[":
+                        in_class = True
+                    elif ch == "]":
+                        in_class = False
+                    elif ch == "/" and not in_class:
+                        closed = True
+                        break
+                    j += 1
+                if closed:  # sem a barra final na mesma linha não é regex (ex.: `/>` do JSX)
+                    j += 1
+                    while j < n and text[j].isalpha():
+                        j += 1
+                    toks.append(Tok("regex", text[i:j], line))
+                    i = j
+                    continue
+        m = _JS_NUM.match(text, i) if (c.isdigit() or (c == "." and i + 1 < n and text[i + 1].isdigit())) else None
+        if m and m.group():
+            toks.append(Tok("num", m.group(), line))
+            i = m.end()
+            continue
+        m = _JS_ID.match(text, i)
+        if m:
+            toks.append(Tok("id", m.group(), line))
+            i = m.end()
+            continue
+        for p in _JS_PUNCT:
+            if text.startswith(p, i):
+                toks.append(Tok("op", p, line))
+                i += len(p)
+                break
+        else:
+            toks.append(Tok("op", c, line))
+            i += 1
+    return toks
+
+
+def _match_fwd(toks: list[Tok], i: int) -> int:
+    pairs = {"(": ")", "{": "}", "[": "]"}
+    open_, close = toks[i].value, pairs[toks[i].value]
+    depth = 0
+    for j in range(i, len(toks)):
+        if toks[j].value == open_:
+            depth += 1
+        elif toks[j].value == close:
+            depth -= 1
+            if depth == 0:
+                return j
+    return len(toks) - 1
+
+
+def _js_callback(toks: list[Tok], k: int) -> tuple[list[Tok], int, int] | None:
+    """A partir de toks[k], reconhece `async? (params) => {…}`, `x => …` ou `function (…) {…}`.
+    Retorna (parâmetros, início do corpo, fim do corpo)."""
+    n = len(toks)
+    if k < n and toks[k].value == "async":
+        k += 1
+    if k >= n:
+        return None
+    if toks[k].value == "function":
+        k += 1
+        if k < n and toks[k].kind == "id":
+            k += 1
+        if k >= n or toks[k].value != "(":
+            return None
+        pe = _match_fwd(toks, k)
+        params = toks[k + 1:pe]
+        b = pe + 1
+        while b < n and toks[b].value != "{":
+            b += 1
+        return (params, b, _match_fwd(toks, b)) if b < n else None
+    if toks[k].value == "(":
+        pe = _match_fwd(toks, k)
+        params = toks[k + 1:pe]
+        a = pe + 1
+        while a < n and toks[a].value not in ("=>", "{", ";"):  # anotação de retorno em TS
+            a += 1
+        if a >= n or toks[a].value != "=>":
+            return None
+    elif toks[k].kind == "id" and k + 1 < n and toks[k + 1].value == "=>":
+        params, a = [toks[k]], k + 1
+    else:
+        return None
+    b = a + 1
+    if b < n and toks[b].value == "{":
+        return params, b, _match_fwd(toks, b)
+    # corpo de expressão: até a vírgula/parêntese que fecha a chamada
+    depth, e = 0, b
+    while e < n:
+        v = toks[e].value
+        if v in "([{":
+            depth += 1
+        elif v in ")]}":
+            if depth == 0:
+                break
+            depth -= 1
+        elif v == "," and depth == 0:
+            break
+        e += 1
+    return params, b - 1, e
+
+
+def normalize_js_body(body: list[Tok]) -> tuple[list[str], list[str], list[str]]:
+    names: dict[str, str] = {}
+
+    def bind(name: str):
+        if name not in names:
+            names[name] = f"_v{len(names)}"
+
+    n = len(body)
+    for i, t in enumerate(body):
+        if t.value in ("const", "let", "var") and i + 1 < n:
+            nxt = body[i + 1]
+            if nxt.kind == "id":
+                bind(nxt.value)
+            elif nxt.value in ("{", "["):
+                end = _match_fwd(body, i + 1)
+                for j in range(i + 2, end):
+                    tj = body[j]
+                    if tj.kind != "id":
+                        continue
+                    after = body[j + 1].value if j + 1 < n else ""
+                    before = body[j - 1].value
+                    if after == ":" and before in ("{", ","):
+                        continue  # chave de propriedade
+                    if before in ("{", ",", ":", "[", "..."):
+                        bind(tj.value)
+        elif t.value == "=>" and i > 0:
+            prev = body[i - 1]
+            if prev.kind == "id":
+                bind(prev.value)
+            elif prev.value == ")":
+                depth, j = 0, i - 1
+                while j >= 0:
+                    if body[j].value == ")":
+                        depth += 1
+                    elif body[j].value == "(":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    j -= 1
+                for k in range(j + 1, i - 1):
+                    if body[k].kind == "id" and body[k - 1].value in ("(", ","):
+                        bind(body[k].value)
+        elif t.value == "catch" and i + 2 < n and body[i + 1].value == "(" and body[i + 2].kind == "id":
+            bind(body[i + 2].value)
+    norm, abstract, consts = [], [], []
+    for i, t in enumerate(body):
+        v = t.value
+        if t.kind == "id" and v in names:
+            prev = body[i - 1].value if i else ""
+            nxt = body[i + 1].value if i + 1 < n else ""
+            if prev not in (".", "?.") and not (nxt == ":" and prev in ("{", ",")):
+                v = names[v]
+        norm.append(v)
+        if t.kind in ("num", "str"):
+            consts.append(t.value)
+            abstract.append("§C")
+        else:
+            abstract.append(v)
+    return norm, abstract, consts
+
+
+def _js_chain(toks: list[Tok], i: int) -> tuple[list[str], int]:
+    names, j = [toks[i].value], i
+    while j + 2 < len(toks) and toks[j + 1].value == "." and toks[j + 2].kind == "id":
+        names.append(toks[j + 2].value)
+        j += 2
+    return names, j
+
+
+def scan_js_file(path: Path, root: Path) -> list[TestCase]:
+    text = read_text(path)
+    comments: list = []
+    toks = js_tokens(text, comments)
+    comment_by_line: dict[int, str] = {}
+    for ln, c in comments:
+        comment_by_line[ln] = (comment_by_line.get(ln, "") + " " + c).strip()
+    r = rel(path, root)
+    scope = str(Path(r).parent)
+    lines = text.splitlines()
+    lang = "typescript" if path.suffix in (".ts", ".tsx", ".mts", ".cts") else "javascript"
+    cases: list[TestCase] = []
+    stack: list[dict] = []  # describes abertos: nome, fim, modificadores, hooks
+    file_hooks: list[str] = []
+    i, n = 0, len(toks)
+    while i < n:
+        while stack and i > stack[-1]["end"]:
+            stack.pop()
+        t = toks[i]
+        if t.kind != "id" or (i > 0 and toks[i - 1].value in (".", "?.")):
+            i += 1
+            continue
+        chain, j = _js_chain(toks, i)
+        base = chain[0]
+        is_describe = base in JS_DESCRIBE_FNS or (base in ("test", "it") and "describe" in chain)
+        is_test = base in JS_TEST_FNS and not is_describe
+        is_hook = base in JS_HOOKS or (len(chain) > 1 and chain[-1] in JS_HOOKS and base in ("test",))
+        if not (is_describe or is_test or is_hook):
+            i += 1
+            continue
+        mods = [c for c in chain[1:] if c in JS_MODIFIERS]
+        if base in ("xit", "xdescribe", "xtest"):
+            mods.append("skip")
+        if base in ("fit", "fdescribe"):
+            mods.append("only")
+        k = j + 1
+        if "each" in mods and k < n:
+            if toks[k].value == "(":
+                k = _match_fwd(toks, k) + 1
+            elif toks[k].kind == "str":
+                k += 1
+        if k >= n or toks[k].value != "(":
+            i += 1
+            continue
+        call_end = _match_fwd(toks, k)
+        if is_hook:
+            cb = _js_callback(toks, k + 1)
+            if cb:
+                h = chain[-1] + ":" + _h(" ".join(normalize_js_body(toks[cb[1] + 1:cb[2]])[0]))
+                (stack[-1]["hooks"] if stack else file_hooks).append(h)
+                i = cb[2] + 1
+            else:
+                i += 1
+            continue
+        a = k + 1
+        if a >= n or toks[a].kind != "str":
+            # test.skip(cond, "motivo") em tempo de execução, ou chamada de outro tipo
+            i += 1
+            continue
+        title = toks[a].value[1:-1]
+        a += 1
+        if a < n and toks[a].value == ",":
+            a += 1
+        if a < n and toks[a].value == "{" and not (a + 1 < n and toks[a + 1].value == "}" and False):
+            # objeto de opções do Playwright: test("x", { tag: … }, async () => {})
+            maybe_end = _match_fwd(toks, a)
+            if maybe_end + 1 < n and toks[maybe_end + 1].value == ",":
+                a = maybe_end + 2
+        cb = _js_callback(toks, a) if a < call_end else None
+        if is_describe:
+            if cb:
+                stack.append({"name": title, "end": cb[2], "mods": mods, "hooks": []})
+                i = cb[1] + 1
+            else:
+                i = call_end + 1
+            continue
+        line = toks[i].line
+        if cb is None:  # it.todo("x") ou teste sem corpo
+            body, params = [], ()
+        else:
+            params = tuple(x.value for x in cb[0])
+            body = toks[cb[1] + 1:cb[2]] if toks[cb[1]].value == "{" else toks[cb[1] + 1:cb[2]]
+        names = [d["name"] for d in stack] + [title]
+        inherited = sorted({f"describe.{m}" for d in stack for m in d["mods"]})
+        decorators = tuple(sorted(f"{base}.{m}" for m in mods)) + tuple(inherited)
+        context = "|".join(file_hooks + [h for d in stack for h in d["hooks"]])
+        norm, abstract, consts = normalize_js_body(body)
+        end_line = toks[call_end].line
+        comment = comment_by_line.get(line - 1) or comment_by_line.get(line)
+        cases.append(TestCase(
+            id=f"{r}::{' > '.join(names)}", file=r, line=line, end_line=end_line, name=title, language=lang,
+            params=params, decorators=decorators, context=_h(context), scope=scope,
+            body=_h(" ".join(norm)), body_abstract=_h(" ".join(abstract)), constants=tuple(consts),
+            statements=len({x.line for x in body}),
+            source="\n".join(lines[line - 1:end_line]), node=body, class_name=" > ".join(names[:-1]) or None,
+            extra={"modifiers": sorted(set(mods)), "inherited": inherited, "comment": comment, "framework_fn": base},
+        ))
+        i = call_end + 1
+    return cases
+
+
+# ==========================================================================
 # Coleta por módulo
 # ==========================================================================
 
@@ -440,4 +792,6 @@ def collect(module_root: Path, report_root: Path | None = None) -> dict:
                 (trees if found else support_trees)[rel(f, report_root)] = tree
         elif f.suffix == ".java" and is_java_test_file(relative):
             cases.extend(scan_java_file(f, report_root))
+        elif f.suffix in JS_SUFFIXES and is_js_test_file(relative):
+            cases.extend(scan_js_file(f, report_root))
     return {"cases": cases, "trees": trees, "support_trees": support_trees}
