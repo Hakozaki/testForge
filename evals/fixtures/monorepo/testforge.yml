@@ -1,0 +1,27 @@
+# Configuração do monorepositório de referência (ver testforge/assets/testforge.example.yml)
+version: 1
+mode: assist
+modules:
+  - path: servicos/processos
+    language: java
+    framework: auto
+  - path: servicos/documentos
+    language: python
+    framework: fastapi
+  - path: servicos/cadastro
+    language: python
+    framework: flask
+  - path: servicos/portal
+    language: python
+    framework: django
+e2e:
+  runner: playwright
+  base_url_env: TEST_BASE_URL
+  browsers: [chromium]
+policy:
+  allow_duplicate_removal: false
+  allow_production_edits: false
+  require_isolated_environment: true
+reports:
+  directory: reports/testforge
+  formats: [markdown, json]

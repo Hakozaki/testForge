@@ -1,0 +1,28 @@
+name: ci
+on: [pull_request]
+jobs:
+  processos:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: servicos/processos
+    steps:
+      - uses: actions/checkout@v4
+      - run: mvn -B verify
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        servico: [documentos, cadastro]
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -r servicos/${{ matrix.servico }}/requirements.txt
+      - run: python -m pytest -q
+        working-directory: servicos/${{ matrix.servico }}
+  portal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -r servicos/portal/requirements.txt
+      - run: python manage.py test
+        working-directory: servicos/portal

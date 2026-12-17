@@ -1,0 +1,20 @@
+# Configuração propositalmente inválida para a suíte de regressão da Skill.
+version: 2
+mode: turbo
+modules:
+  - path: servicos/inexistente
+    language: cobol
+    framework: auto
+  - path: ../fora-do-projeto
+    language: python
+    framework: rails
+e2e:
+  runner: selenium
+  base_url_env: https://staging.exemplo.com
+policy:
+  allow_duplicate_removal: sim
+reports:
+  directory: /tmp/relatorios
+  formats: [pdf]
+database:
+  password: segredo123
