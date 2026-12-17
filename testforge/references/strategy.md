@@ -52,7 +52,7 @@ Um teste novo só conta se **falha quando a regra quebra**:
 
 `scripts/run.py --layer integration|e2e` bloqueia a execução quando o ambiente não é identificável como teste. Ele aceita, entre outros: `TESTFORGE_ENV=test`, `CI=true`, `APP_ENV`/`ENV`/`SPRING_PROFILES_ACTIVE` com valor de teste, `DJANGO_SETTINGS_MODULE` contendo `test`; e recusa `DATABASE_URL`/`JDBC_URL` apontando para host que não seja local, de serviço da CI, contêiner ou com "test" no nome. Se bloquear, **não contorne**: explique ao usuário e peça um ambiente isolado.
 
-## 6. Formato do plano (`$testforge plan`)
+## 6. Formato do plano (`/testforge plan`)
 
 | ID | Regra | Cenário | Camada | Teste existente | Evidência esperada | Lacuna / ação |
 |---|---|---|---|---|---|---|

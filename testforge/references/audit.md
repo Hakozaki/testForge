@@ -44,7 +44,7 @@ A revisão semântica compara, para cada par: intenção, camada, perfil/usuári
 | `equivalencia_incerta` | Mesmo corpo em contexto diferente (fixture muda perfil ou transação, outro `setUp`, outro `conftest`): **manter** e descrever a dúvida |
 | (não agrupado) | Sobreposição intencional entre camadas (regra, API, interface): manter as três proteções |
 
-## 4. Procedimento de limpeza (`$testforge cleanup`)
+## 4. Procedimento de limpeza (`/testforge cleanup`)
 
 Em **Audit** e **Assist**: entregue somente o plano (passos 1–2 e a tabela de correspondência). Em **Autonomous**, execute somente se o usuário pediu a limpeza **e** `policy.allow_duplicate_removal: true`:
 

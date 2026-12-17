@@ -1,6 +1,7 @@
 ---
 name: testforge
-description: Planeja, escreve, executa e revisa testes unitários, de integração e E2E em projetos Java (Maven/Gradle, JUnit, Spring) e Python (FastAPI, Flask, Django, pytest/unittest). Use para inventariar como cada módulo é testado, auditar a suíte (testes sempre verdes, mocks que testam a si mesmos, asserções insuficientes, instabilidade, testes ignorados), encontrar e justificar duplicidades, achar fronteiras sem cobertura, escrever testes para lacunas ou regressões, analisar o impacto de um diff e medir cobertura ou mutações. Acione também com "$testforge" seguido de init, plan, audit, unit, integration, e2e, diff, regression, duplicates, quality, cleanup, coverage, mutation ou full, e com pedidos em linguagem natural como "a suíte pega se essa regra quebrar?".
+argument-hint: "[init|plan|audit|unit|integration|e2e|diff|regression|duplicates|quality|cleanup|coverage|mutation|full] [alvo]"
+description: Planeja, escreve, executa e revisa testes unitários, de integração e E2E em projetos Java (Maven/Gradle, JUnit, Spring) e Python (FastAPI, Flask, Django, pytest/unittest). Use para inventariar como cada módulo é testado, auditar a suíte (testes sempre verdes, mocks que testam a si mesmos, asserções insuficientes, instabilidade, testes ignorados), encontrar e justificar duplicidades, achar fronteiras sem cobertura, escrever testes para lacunas ou regressões, analisar o impacto de um diff e medir cobertura ou mutações. Acione com "/testforge" (ou "$testforge") seguido de init, plan, audit, unit, integration, e2e, diff, regression, duplicates, quality, cleanup, coverage, mutation ou full, e com pedidos em linguagem natural como "a suíte pega se essa regra quebrar?".
 ---
 
 # TestForge
@@ -11,7 +12,7 @@ Caminhos de `scripts/`, `references/` e `assets/` são relativos ao diretório d
 
 ## 1. Intenção, modo e módulos
 
-Interprete o pedido (convenção `$testforge <ação>` ou linguagem natural):
+Interprete o pedido: `/testforge <ação> [alvo]` (forma do Claude Code; os argumentos chegam junto com a invocação), `$testforge <ação>` (convenção da especificação, aceita como equivalente) ou linguagem natural. Sem ação explícita, deduza pela intenção; na dúvida entre ler e editar, comece por `audit`.
 
 | Ação | Faz | Edita testes? |
 |---|---|---|

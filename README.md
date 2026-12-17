@@ -20,11 +20,29 @@ evals/                projetos de referência, resultados esperados e run_evals.
 
 ## Instalação
 
-- **Neste repositório:** já vinculada em `.claude/skills/testforge`.
-- **Para todos os projetos do usuário:** `ln -s "$PWD/testforge" ~/.claude/skills/testforge`
-- **Em outro repositório da equipe:** copie `testforge/` para `.claude/skills/testforge/` desse repositório.
+Na raiz do projeto (requer Node.js 22.20+; os scripts usam Python 3.10+):
 
-Uso: `$testforge audit`, `$testforge plan processos`, `$testforge diff develop`… ou em linguagem natural.
+```bash
+npx skills add Hakozaki/testForge -a claude-code          # última versão
+npx skills add Hakozaki/testForge@v0.1.0 -a claude-code   # versão fixa
+```
+
+A Skill fica em `.claude/skills/testforge/`; faça commit dessa pasta para a equipe recebê-la junto com o código. Abra uma nova sessão do Claude Code para carregá-la.
+
+Neste repositório ela já está vinculada em `.claude/skills/testforge` (atalho para `testforge/`).
+
+## Uso
+
+No Claude Code, chame como comando de barra:
+
+```
+/testforge init
+/testforge audit
+/testforge plan processos
+/testforge diff develop
+```
+
+Também funciona com pedidos em linguagem natural ("audita os testes do cadastro"). A convenção `$testforge <ação>` da especificação é aceita como alternativa.
 
 ## Scripts
 
