@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -38,9 +39,10 @@ def find_plan(root: Path, explicit: str | None) -> Path:
         return Path(explicit).resolve()
     eff = check_config(root).get("effective") or {}
     reports = root / ((eff.get("reports") or {}).get("directory") or "reports/testforge")
-    plans = sorted(reports.glob("checkup-*/fix-plan.json"))
+    plans = sorted([*reports.glob("checkup-*/fix-plan.json"), *reports.glob("changes-*/fix-plan.json")],
+                   key=lambda p: p.stat().st_mtime)
     if not plans:
-        sys.exit("Nenhum fix-plan.json encontrado: rode o check-up (/testforge) primeiro.")
+        sys.exit("Nenhum fix-plan.json encontrado: rode o check-up (/testforge) ou /testforge novo primeiro.")
     return plans[-1]
 
 
@@ -107,6 +109,8 @@ def verify(plan: dict, item: dict, timeout: int) -> dict:
                            "detail": f"{m['original']} → {m['replacement']}: {mut.get('status') or res.get('status')}"
                            + (f" por {', '.join(mut.get('killed_by', [])[:3])}" if mut.get("killed_by") else "")
                            + (f" · {res.get('reason')}" if res.get("reason") else "")})
+    elif item["kind"] == "funcao":
+        checks.append(_verify_function(root, mdir, module, item))
     else:
         signals = {item["signal"]} | {a["signal"] for a in item.get("also", [])}
         q = qa.audit_quality(mdir, root, module)
@@ -116,6 +120,23 @@ def verify(plan: dict, item: dict, timeout: int) -> dict:
                        "detail": ("ainda aponta: " + ", ".join(still)) if still else
                        ("nenhum sinal restante" + ("" if exists else " (o teste foi renomeado ou removido: confirme que o cenário continua representado)"))})
     return {"ok": all(c["ok"] for c in checks), "checks": checks, "verified_at": now_iso()}
+
+
+def _verify_function(root: Path, mdir: Path, module: str, item: dict) -> dict:
+    """Há testes que chamam a função, e eles não têm sinais de qualidade corrigíveis."""
+    from changes import FIXABLE
+    from testscan import collect
+    name = item["name"]
+    pat = re.compile(rf"(?<![\w$]){re.escape(name)}(?![\w$])")
+    cases = [c for c in collect(mdir, root)["cases"] if pat.search(c.source or "")]
+    if not cases:
+        return {"check": f"testes exercitam `{name}`", "ok": False, "detail": f"nenhum teste chama `{name}`"}
+    ids = {c.id for c in cases}
+    q = qa.audit_quality(mdir, root, module)
+    bad = sorted({f"{f['test'].split('::')[-1]}: {f['signal']}" for f in q["findings"] if f["test"] in ids and f["signal"] in FIXABLE})
+    names = ", ".join(c.id.split("::")[-1] for c in cases[:4]) + (f" e mais {len(cases) - 4}" if len(cases) > 4 else "")
+    return {"check": f"testes exercitam `{name}`", "ok": not bad,
+            "detail": f"{len(cases)} teste(s): {names}" + (f" · sinais de qualidade: {'; '.join(bad)}" if bad else "")}
 
 
 def _test_exists(root: Path, item: dict) -> bool:
