@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+reports/
+.pytest_cache/
+evals/fixtures/**/target/
+evals/fixtures/**/*.sqlite3
