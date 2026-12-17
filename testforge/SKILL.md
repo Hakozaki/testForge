@@ -1,7 +1,7 @@
 ---
 name: testforge
-argument-hint: "[fix|init|plan|audit|unit|integration|e2e|diff|regression|duplicates|quality|cleanup|coverage|mutation|full] [alvo]"
-description: Planeja, escreve, executa e revisa testes unitários, de integração e E2E em projetos Java (Maven/Gradle, JUnit, Spring), Python (FastAPI, Flask, Django, pytest/unittest) e TypeScript/JavaScript (React, Vitest, Jest, Testing Library, Playwright). Use para inventariar como cada módulo é testado, auditar a suíte (testes sempre verdes, mocks que testam a si mesmos, asserções insuficientes, instabilidade, testes ignorados), encontrar e justificar duplicidades, achar fronteiras sem cobertura, escrever testes para lacunas ou regressões, analisar o impacto de um diff e medir cobertura ou mutações. Acione com "/testforge" sozinho (check-up completo do projeto), "/testforge fix" (corrige as prioridades do check-up) ou seguido de init, plan, audit, unit, integration, e2e, diff, regression, duplicates, quality, cleanup, coverage, mutation ou full, e com pedidos em linguagem natural como "a suíte pega se essa regra quebrar?".
+argument-hint: "[fix|novo|hook|init|plan|audit|unit|integration|e2e|diff|regression|duplicates|quality|cleanup|coverage|mutation|full] [alvo]"
+description: Planeja, escreve, executa e revisa testes unitários, de integração e E2E em projetos Java (Maven/Gradle, JUnit, Spring), Python (FastAPI, Flask, Django, pytest/unittest) e TypeScript/JavaScript (React, Vitest, Jest, Testing Library, Playwright). Use para inventariar como cada módulo é testado, auditar a suíte (testes sempre verdes, mocks que testam a si mesmos, asserções insuficientes, instabilidade, testes ignorados), encontrar e justificar duplicidades, achar fronteiras sem cobertura, escrever testes para lacunas ou regressões, analisar o impacto de um diff e medir cobertura ou mutações. Acione com "/testforge" sozinho (check-up completo do projeto), "/testforge fix" (corrige as prioridades do check-up), "/testforge novo" (testa o que acabou de mudar no código), "/testforge hook" (testes automáticos a cada tarefa) ou seguido de init, plan, audit, unit, integration, e2e, diff, regression, duplicates, quality, cleanup, coverage, mutation ou full, e com pedidos em linguagem natural como "a suíte pega se essa regra quebrar?".
 ---
 
 # TestForge
@@ -18,6 +18,8 @@ Interprete o pedido: `/testforge <ação> [alvo]` (forma do Claude Code; os argu
 |---|---|---|
 | *(nenhuma)* | **Check-up**: configuração, linha de base, cobertura, auditoria, mutação e painel com prioridades (§1.1) | Não |
 | `fix [módulo]` | Corrige em sequência os itens do último check-up, verificando cada um (§1.2) | Sim, conforme o modo |
+| `novo [--base <branch>]` | Escreve e verifica testes para o que mudou e ainda não tem teste (§1.3) | Sim, conforme o modo |
+| `hook on\|off` | Liga/desliga os testes automáticos ao fim de cada tarefa do Claude Code (§1.4) | Não (configuração) |
 | `init` | Inventário e `testforge.yml` (`scripts/config_init.py`; grava com confirmação) | Não |
 | `plan <área>` | Matriz regra × risco × camada × teste existente × lacuna | Não |
 | `audit` | Diagnóstico completo, somente leitura | **Nunca** |
@@ -45,6 +47,22 @@ Requer modo Assist ou Autonomous e um check-up recente (se não houver `fix-plan
 3. `python3 scripts/fix_plan.py verify <ID>` — roda a suíte (sem falhas novas em relação à linha de base), confirma que a mutação da fronteira agora é **morta** ou que o sinal sumiu, e grava o status.
 4. `falhou_verificacao` → ajuste e verifique de novo (no máximo 2 tentativas). Se o teste correto **falha porque a aplicação está errada**, não mexa em produção: mantenha o teste, `mark <ID> bloqueado --note "defeito da aplicação: …"` e reporte. Se o item exigir decisão humana ou não fizer sentido, `mark <ID> pulado|descartado --note`.
 5. Ao terminar: rode o check-up de novo (mostra resolvidos × novos) e responda com o resumo — itens corrigidos com a evidência, bloqueados/pulados com motivo, `git diff --stat` (somente arquivos de teste) e o que ficou pendente. Não faça commit.
+
+### 1.3 Testes do que mudou (`/testforge novo`)
+
+Também é o fluxo seguido quando o hook do TestForge pede testes antes de encerrar uma tarefa. Requer modo Assist ou Autonomous.
+
+1. `python3 scripts/changes.py <raiz> --run [--base <branch>] [--files <arquivos>]`. Ele compara as alterações locais com o HEAD (ou com o ancestral comum de `--base`), registra a linha de base dos módulos afetados e grava `reports/testforge/changes-<data>/fix-plan.json` com itens: **funcao** (função/método com lógica, novo ou com decisão alterada, que nenhum teste chama), **fronteira** (comparação numérica alterada sem os dois valores nos testes) e **qualidade** (teste alterado com sinal corrigível). Mudanças sem decisão (texto, estilo, JSX sem lógica, configuração) não geram item.
+2. Falhas na linha de base podem ter sido **causadas pela alteração** (ela ainda não foi commitada): antes de escrever testes, informe-as ao usuário como possível regressão.
+3. Para cada item: `fix_plan.py next` → leia a função e o contrato → escreva os testes no estilo do módulo (caminho principal, inválidos, cada decisão relevante; fronteira com os dois `values`) → `fix_plan.py verify <ID>`. Para **funcao**, o verify exige suíte sem falhas novas, ao menos um teste chamando a função e nenhum sinal de qualidade nesses testes; para **fronteira**, a mutação precisa morrer.
+4. Se o teste correto falha porque o código está errado, o código é da tarefa em andamento: **reporte o defeito** ao usuário (ou, se você mesmo acabou de escrever esse código a pedido dele, corrija-o como parte da tarefa e verifique de novo). Item sem sentido (refatoração sem mudança de comportamento, código gerado) → `mark <ID> descartado --note "motivo"`.
+5. Responda com: testes criados por item, a evidência do verify e o que ficou pendente. Não faça commit.
+
+### 1.4 Testes automáticos (`/testforge hook on|off`)
+
+- `on`: pergunte se vale só para o usuário (padrão, `.claude/settings.local.json`) ou para a equipe (`--shared`, `.claude/settings.json`, entra no repositório). Depois `python3 scripts/hook_install.py <raiz> [--shared]`.
+- `off`: `python3 scripts/hook_install.py <raiz> --remove`. Status: `--status`.
+- Como funciona: no início de cada pedido o hook registra os arquivos de código já alterados; ao fim da tarefa, se **esta tarefa** mudou regra sem teste, o Claude é instruído a seguir §1.3 antes de encerrar (uma vez por tarefa). Não interfere em modo Audit, com `TESTFORGE_HOOK=off`, fora de um repositório git ou se algo falhar internamente (registra em `.git/testforge-hook/erro.log`).
 
 **Modo** (precedência: pedido explícito do usuário > `mode` do `testforge.yml` > `assist`):
 

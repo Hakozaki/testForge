@@ -49,6 +49,19 @@ Vale para backend e frontend: Python, Java e TypeScript/JavaScript (Vitest/Jest)
 auditoria, fronteiras confirmadas por mutação e correção verificada. Sem `node_modules` instalado,
 o módulo JS fica *bloqueado* com o comando de instalação — a Skill nunca instala nada sozinha.
 
+### Testes junto com o código
+
+```
+/testforge novo            # escreve e verifica testes para o que você mudou e ainda não tem teste
+/testforge hook on         # a cada tarefa do Claude Code que mude regra de negócio, os testes vêm junto
+```
+
+`novo` olha as alterações locais (ou `--base main`), encontra funções com lógica e fronteiras
+alteradas sem teste e percorre os itens com a mesma verificação do `fix`. Com o hook ligado, quando
+o Claude termina uma tarefa que mudou regra sem teste, ele é instruído a escrever e verificar os
+testes antes de entregar. Mudanças só de texto, estilo ou configuração são ignoradas, e o trabalho
+que já estava alterado antes da tarefa não é cobrado. Desligue com `/testforge hook off`.
+
 Ações avulsas continuam disponíveis: `/testforge init`, `audit`, `plan <área>`, `diff <branch>`,
 `unit`, `integration`, `e2e`, `regression`, `duplicates`, `quality`, `cleanup`, `coverage`, `mutation`.
 
@@ -60,6 +73,8 @@ Também funciona com pedidos em linguagem natural ("audita os testes do cadastro
 |---|---|
 | `checkup.py` | Check-up completo em um comando: painel, prioridades e plano de correção |
 | `fix_plan.py` | Próximo item, verificação automática (suíte + mutação/qualidade) e status das correções |
+| `changes.py` | O que mudou e está sem teste: funções com lógica, fronteiras e qualidade dos testes alterados |
+| `hook.py` / `hook_install.py` | Hooks do Claude Code que pedem os testes ao fim de cada tarefa; liga/desliga |
 | `config_init.py` | Gera `testforge.yml` pela descoberta e protege `reports/` no `.gitignore` |
 | `config_check.py` | Valida `testforge.yml` (versão, campos, caminhos, credenciais) |
 | `discover.py` | Inventário de módulos, frameworks, executores, comandos e CI com evidências |
