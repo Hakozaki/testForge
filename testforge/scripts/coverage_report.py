@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tf_common import emit, now_iso  # noqa: E402
+from tf_common import emit, is_js_test_file, is_python_test_file, now_iso  # noqa: E402
 
 
 def _pct(covered: int, total: int):
@@ -86,7 +86,12 @@ def parse_jacoco(root) -> list[dict]:
     return files
 
 
-def summarize(path: Path | None, module: str | None, only: list[str] | None = None) -> dict:
+def _is_test(name: str) -> bool:
+    p = Path(name)
+    return is_python_test_file(p) or is_js_test_file(p) or p.name == "conftest.py"
+
+
+def summarize(path: Path | None, module: str | None, only: list[str] | None = None, exclude_tests: bool = True) -> dict:
     if path is None or not path.is_file():
         return {"module": module, "status": "não medida", "reason": f"relatório não encontrado: {path}",
                 "line_rate": None, "branch_rate": None}
@@ -96,6 +101,8 @@ def summarize(path: Path | None, module: str | None, only: list[str] | None = No
         return {"module": module, "status": "não medida", "reason": f"XML inválido: {exc}", "line_rate": None, "branch_rate": None}
     fmt = "jacoco" if root.tag == "report" else "cobertura"
     files = parse_jacoco(root) if fmt == "jacoco" else parse_cobertura(root)
+    if exclude_tests:
+        files = [f for f in files if not _is_test(f["file"])]
     if only:
         files = [f for f in files if any(f["file"].endswith(o) or o.endswith(f["file"]) for o in only)]
     lc = sum(f["lines"][0] for f in files)

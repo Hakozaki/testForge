@@ -48,8 +48,13 @@ def redact(text: str) -> str:
     return SENSITIVE.sub(lambda m: m.group(1) + "***", text)
 
 
-def check_environment(env: dict) -> tuple[bool, list[str]]:
-    """Ambiente identificável como teste? Usado para integração e E2E."""
+def check_environment(env: dict, strict: bool = True) -> tuple[bool, list[str]]:
+    """Ambiente identificável como teste?
+
+    strict=True (integração/E2E): exige indicador positivo de ambiente de teste.
+    strict=False (suíte padrão do projeto, ex.: check-up): bloqueia apenas sinais
+    explícitos de produção ou banco fora de teste.
+    """
     reasons, positive = [], False
     for var in TEST_ENV_VARS:
         val = env.get(var)
@@ -83,6 +88,8 @@ def check_environment(env: dict) -> tuple[bool, list[str]]:
             return False, [f"{var} aponta para host '{host}', que não é identificável como teste"]
         reasons.append(f"{var}: host {host}")
     if not positive:
+        if not strict:
+            return True, reasons + ["nenhum indicador explícito de ambiente de teste (aceito para a suíte padrão)"]
         return False, ["nenhum indicador de ambiente de teste; defina TESTFORGE_ENV=test em um ambiente isolado"]
     return True, reasons
 
@@ -116,7 +123,31 @@ def counts_from_results(results: dict[str, str]) -> dict:
     return c
 
 
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
 def counts_from_output(out: str) -> dict | None:
+    out = ANSI.sub("", out)
+    # Vitest: "Tests  5 passed | 1 failed | 2 skipped (8)"
+    vt = re.search(r"^\s*Tests\s+((?:\d+ \w+(?: \| )?)+)\s*\((\d+)\)", out, re.M)
+    if vt:
+        d = {k: int(n) for n, k in re.findall(r"(\d+) (\w+)", vt.group(1))}
+        fa, sk = d.get("failed", 0), d.get("skipped", 0) + d.get("todo", 0)
+        total = int(vt.group(2))
+        return {"coletados": total, "aprovados": d.get("passed", 0), "falhos": fa, "erros": 0, "ignorados": sk}
+    # Jest: "Tests:       1 failed, 2 skipped, 5 passed, 8 total"
+    jt = re.search(r"^Tests:\s+(.+?), (\d+) total", out, re.M)
+    if jt:
+        d = {k: int(n) for n, k in re.findall(r"(\d+) (\w+)", jt.group(1))}
+        total = int(jt.group(2))
+        return {"coletados": total, "aprovados": d.get("passed", 0), "falhos": d.get("failed", 0), "erros": 0,
+                "ignorados": d.get("skipped", 0) + d.get("todo", 0)}
+    # Playwright: "  5 passed (3.2s)" / "  1 failed" / "  2 skipped" / "  1 flaky"
+    if re.search(r"^\s+\d+ passed \([\d.]+m?s\)", out, re.M) or re.search(r"Running \d+ tests? using", out):
+        d = {k: int(n) for n, k in re.findall(r"^\s+(\d+) (passed|failed|skipped|flaky|did not run|interrupted)", out, re.M)}
+        if d:
+            ap, fa, sk = d.get("passed", 0) + d.get("flaky", 0), d.get("failed", 0) + d.get("interrupted", 0), d.get("skipped", 0) + d.get("did not run", 0)
+            return {"coletados": ap + fa + sk, "aprovados": ap, "falhos": fa, "erros": 0, "ignorados": sk}
     # pytest: "== 3 passed, 1 failed, 2 skipped in 0.12s =="
     m = re.findall(r"(\d+) (passed|failed|errors?|skipped|xfailed|xpassed|deselected)", out)
     if m and re.search(r"(passed|failed|error|skipped).* in [\d.]+s", out):
@@ -143,7 +174,7 @@ def counts_from_output(out: str) -> dict | None:
     if gr:
         t, fa, sk = int(gr.group(1)), int(gr.group(2) or 0), int(gr.group(3) or 0)
         return {"coletados": t, "aprovados": t - fa - sk, "falhos": fa, "erros": 0, "ignorados": sk}
-    if re.search(r"no tests ran|collected 0 items|Ran 0 tests|No tests found", out):
+    if re.search(r"no tests ran|collected 0 items|Ran 0 tests|No tests found|No test files found", out):
         return {"coletados": 0, "aprovados": 0, "falhos": 0, "erros": 0, "ignorados": 0}
     return None
 

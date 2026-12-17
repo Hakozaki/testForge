@@ -419,8 +419,11 @@ def find_e2e(root: Path) -> list[dict]:
             continue
         text = read_text(f)
         base = re.search(r"baseURL\s*:\s*([^,\n]+)|baseUrl\s*[:=]\s*([^,\n]+)", text)
+        env_var = re.search(r"baseU[Rr][Ll]\s*[:=]\s*process\.env\.([A-Z_][A-Z0-9_]*)", text) or \
+            re.search(r"process\.env\.([A-Z_][A-Z0-9_]*(?:URL|HOST)[A-Z0-9_]*)", text)
         found.append({
             "runner": "playwright" if f.name.startswith("playwright") else "cypress",
+            "base_url_env": env_var.group(1) if env_var else None,
             "config": rel(f, root),
             "base_url": (base.group(1) or base.group(2)).strip() if base else None,
             "test_dir": (re.search(r"testDir\s*:\s*['\"]([^'\"]+)", text) or [None, None])[1],
